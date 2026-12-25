@@ -46,6 +46,7 @@ class YouTubeStreamRepository(StreamRepository):
     # リトライ設定
     MAX_RETRIES = 3
     RETRY_BACKOFF_BASE = 2  # 秒
+    NON_RETRYABLE_STATUSES = (400, 403, 404)
 
     def __init__(self, api_key: str):
         """
@@ -94,49 +95,22 @@ class YouTubeStreamRepository(StreamRepository):
             QuotaExceededError: クォータ超過エラーの場合
             RepositoryError: その他のエラーでリトライ回数を超えた場合
         """
-        last_error = None
+        last_error: Optional[Exception] = None
 
         for attempt in range(self.MAX_RETRIES):
             try:
                 return func()
-            except HttpError as e:
-                # クォータ超過エラーをチェック
-                if e.resp.status == 403:
-                    error_details = e.error_details if hasattr(e, "error_details") else []
-                    for error in error_details:
-                        if error.get("reason") == "quotaExceeded":
-                            # クォータ超過エラー
-                            wait_seconds = self._calculate_wait_until_jst_18()
-                            logger.error(
-                                f"YouTube APIクォータ超過を検出しました。"
-                                f"JST 18:00まで待機します（約{wait_seconds // 3600}時間{(wait_seconds % 3600) // 60}分）"
-                            )
-                            raise QuotaExceededError(
-                                f"クォータ超過。JST 18:00まで{wait_seconds}秒待機が必要です"
-                            )
-
-                    # クォータ以外の403エラー（権限エラーなど）
-                    raise RepositoryError(f"YouTube API エラー ({operation_name}): {e}") from e
-
-                # 400 (bad request) や 404 はリトライしない
-                if e.resp.status in [400, 404]:
-                    raise RepositoryError(f"YouTube API エラー ({operation_name}): {e}") from e
-
-                # 500番台エラーはリトライ対象
-                last_error = e
-                wait_time = self.RETRY_BACKOFF_BASE**attempt
-                logger.warning(
-                    f"{operation_name} 失敗 (試行 {attempt + 1}/{self.MAX_RETRIES}): {e}. "
-                    f"{wait_time}秒後にリトライします..."
-                )
-                if attempt < self.MAX_RETRIES - 1:
-                    time.sleep(wait_time)
             except Exception as e:
-                # その他の例外もリトライ対象
+                if isinstance(e, HttpError):
+                    self._raise_if_not_retryable(e, operation_name)
+                    failure = "失敗"
+                else:
+                    failure = "で予期しないエラー"
+
                 last_error = e
                 wait_time = self.RETRY_BACKOFF_BASE**attempt
                 logger.warning(
-                    f"{operation_name} で予期しないエラー (試行 {attempt + 1}/{self.MAX_RETRIES}): {e}. "
+                    f"{operation_name} {failure} (試行 {attempt + 1}/{self.MAX_RETRIES}): {e}. "
                     f"{wait_time}秒後にリトライします..."
                 )
                 if attempt < self.MAX_RETRIES - 1:
@@ -146,6 +120,33 @@ class YouTubeStreamRepository(StreamRepository):
         raise RepositoryError(
             f"{operation_name} が{self.MAX_RETRIES}回のリトライ後も失敗しました: {last_error}"
         ) from last_error
+
+    def _raise_if_not_retryable(self, error: HttpError, operation_name: str) -> None:
+        """
+        リトライしても回復しないHTTPエラーなら例外を送出する（500番台などは何もしない）
+
+        Raises:
+            QuotaExceededError: クォータ超過エラーの場合
+            RepositoryError: 400、403（権限エラーなど）、404の場合
+        """
+        if self._is_quota_exceeded(error):
+            wait_seconds = self._calculate_wait_until_jst_18()
+            logger.error(
+                f"YouTube APIクォータ超過を検出しました。JST 18:00まで待機します"
+                f"（約{wait_seconds // 3600}時間{(wait_seconds % 3600) // 60}分）"
+            )
+            raise QuotaExceededError(f"クォータ超過。JST 18:00まで{wait_seconds}秒待機が必要です")
+
+        if error.resp.status in self.NON_RETRYABLE_STATUSES:
+            raise RepositoryError(f"YouTube API エラー ({operation_name}): {error}") from error
+
+    @staticmethod
+    def _is_quota_exceeded(error: HttpError) -> bool:
+        """クォータ超過による403エラーかどうか"""
+        if error.resp.status != 403:
+            return False
+        error_details = getattr(error, "error_details", [])
+        return any(detail.get("reason") == "quotaExceeded" for detail in error_details)
 
     def _get_uploads_playlist_id(self, channel_id: str) -> str:
         """
