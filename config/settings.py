@@ -16,6 +16,15 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
+class _ChannelDefinition:
+    """channels セクション1件分の解析結果（Channel生成前の中間データ）"""
+
+    name: str
+    webhooks: List[WebhookConfig]
+    mention: str
+
+
+@dataclass
 class Settings:
     """アプリケーション設定"""
 
@@ -80,7 +89,9 @@ class Settings:
         )
 
     @staticmethod
-    def _parse_webhooks(channel_data: Dict[str, Any], default_webhook_url: str) -> List[WebhookConfig]:
+    def _parse_webhooks(
+        channel_data: Dict[str, Any], default_webhook_url: str
+    ) -> List[WebhookConfig]:
         """
         チャンネル設定からWebhook設定リストを解析する
 
@@ -109,14 +120,10 @@ class Settings:
         """
         # 新形式: webhooksフィールドがある場合
         if "webhooks" in channel_data:
-            webhooks = []
-            for webhook_data in channel_data["webhooks"]:
-                webhook = WebhookConfig(
-                    url=webhook_data["url"],
-                    mention=webhook_data.get("mention", "")
-                )
-                webhooks.append(webhook)
-            return webhooks
+            return [
+                WebhookConfig(url=webhook_data["url"], mention=webhook_data.get("mention", ""))
+                for webhook_data in channel_data["webhooks"]
+            ]
 
         # 旧形式: mentionフィールドのみの場合
         # 環境変数のDISCORD_WEBHOOK_URLを使用して自動変換
@@ -130,9 +137,7 @@ class Settings:
         return [webhook]
 
     @classmethod
-    def _load_channels(
-        cls, config_data: Dict[str, Any], default_webhook_url: str
-    ) -> List[Channel]:
+    def _load_channels(cls, config_data: Dict[str, Any], default_webhook_url: str) -> List[Channel]:
         """
         新旧両形式の設定をサポートしたチャンネル読み込み
 
@@ -146,107 +151,129 @@ class Settings:
         Raises:
             ValueError: 設定が不正な場合
         """
-        # Step 1: 新形式 webhooks セクションを解析
-        # チャンネルID → Webhookリスト のマッピングを作成
-        channel_to_webhooks_from_new = {}  # Dict[str, List[WebhookConfig]]
+        section_webhooks = cls._parse_webhooks_section(config_data)
 
-        if "webhooks" in config_data:
-            logger.info("Webhook中心設定を検出")
-            for webhook_entry in config_data["webhooks"]:
-                cls._validate_webhook_entry(webhook_entry)
-
-                webhook_name = webhook_entry.get("name", "")
-                webhook_url = webhook_entry["url"]
-                webhook_mention = webhook_entry.get("mention", "")
-                channel_ids = webhook_entry.get("channels", [])
-
-                if len(channel_ids) == 0:
-                    logger.warning(
-                        f"Webhook '{webhook_name or webhook_url[:50]}' は "
-                        f"監視対象チャンネルが設定されていません（スキップ）"
-                    )
-                    continue
-
-                # WebhookConfigを作成
-                webhook_config = WebhookConfig(url=webhook_url, mention=webhook_mention)
-
-                # 各チャンネルIDに対してこのwebhookを追加
-                for channel_id in channel_ids:
-                    if channel_id not in channel_to_webhooks_from_new:
-                        channel_to_webhooks_from_new[channel_id] = []
-                    channel_to_webhooks_from_new[channel_id].append(webhook_config)
-
-                logger.info(
-                    f"  Webhook '{webhook_name or webhook_url[:50]}...' "
-                    f"→ {len(channel_ids)}チャンネル"
-                )
-
-        # Step 2: channels セクションからチャンネル情報を取得
-        channel_info = {}  # Dict[str, {"name": str, "webhooks": List[WebhookConfig], "mention": str}]
-
+        # 同じIDが複数回定義されている場合は最後の定義を使う
+        definitions: Dict[str, _ChannelDefinition] = {}
         for channel_data in config_data.get("channels", []):
             channel_id = channel_data["id"]
-            channel_name = channel_data["name"]
+            definitions[channel_id] = cls._parse_channel(channel_data, default_webhook_url)
 
-            # 旧形式のwebhooks（channels[].webhooks または mention）を解析
-            # ただし、新形式のwebhooksセクションが存在する場合は、
-            # channels[].webhooks または mention が明示的に指定されている場合のみ解析
-            webhooks_from_old = []
-            has_channel_level_webhook = "webhooks" in channel_data or "mention" in channel_data
+        cls._merge_section_webhooks(definitions, section_webhooks)
 
-            if has_channel_level_webhook:
-                webhooks_from_old = cls._parse_webhooks(channel_data, default_webhook_url)
+        return [
+            cls._build_channel(channel_id, definition)
+            for channel_id, definition in definitions.items()
+        ]
 
-            channel_info[channel_id] = {
-                "name": channel_name,
-                "webhooks": webhooks_from_old,
-                "mention": channel_data.get("mention", "")
-            }
+    @classmethod
+    def _parse_webhooks_section(cls, config_data: Dict[str, Any]) -> Dict[str, List[WebhookConfig]]:
+        """
+        新形式の webhooks セクションを解析する
 
-        # Step 3: 新形式と旧形式をマージ
-        for channel_id, webhooks in channel_to_webhooks_from_new.items():
-            if channel_id not in channel_info:
+        Args:
+            config_data: config.jsonの内容
+
+        Returns:
+            チャンネルIDからWebhookConfigのリストへの対応（セクションがなければ空）
+
+        Raises:
+            ValueError: 設定が不正な場合
+        """
+        webhooks_by_channel: Dict[str, List[WebhookConfig]] = {}
+        if "webhooks" not in config_data:
+            return webhooks_by_channel
+
+        logger.info("Webhook中心設定を検出")
+        for webhook_entry in config_data["webhooks"]:
+            cls._validate_webhook_entry(webhook_entry)
+
+            url = webhook_entry["url"]
+            name = webhook_entry.get("name", "")
+            channel_ids = webhook_entry["channels"]
+
+            if not channel_ids:
+                logger.warning(
+                    f"Webhook '{name or url[:50]}' は "
+                    f"監視対象チャンネルが設定されていません（スキップ）"
+                )
+                continue
+
+            webhook = WebhookConfig(url=url, mention=webhook_entry.get("mention", ""))
+            for channel_id in channel_ids:
+                webhooks_by_channel.setdefault(channel_id, []).append(webhook)
+
+            logger.info(f"  Webhook '{name or url[:50]}...' → {len(channel_ids)}チャンネル")
+
+        return webhooks_by_channel
+
+    @classmethod
+    def _parse_channel(
+        cls, channel_data: Dict[str, Any], default_webhook_url: str
+    ) -> _ChannelDefinition:
+        """channels セクションの1件を解析する（個別のWebhook設定がなければ webhooks は空）"""
+        name = channel_data["name"]
+
+        webhooks: List[WebhookConfig] = []
+        if "webhooks" in channel_data or "mention" in channel_data:
+            webhooks = cls._parse_webhooks(channel_data, default_webhook_url)
+
+        return _ChannelDefinition(
+            name=name, webhooks=webhooks, mention=channel_data.get("mention", "")
+        )
+
+    @staticmethod
+    def _merge_section_webhooks(
+        definitions: Dict[str, _ChannelDefinition],
+        section_webhooks: Dict[str, List[WebhookConfig]],
+    ) -> None:
+        """
+        webhooks セクションのWebhookを、重複を除いて各チャンネルの定義に追加する
+
+        Raises:
+            ValueError: 未定義のチャンネルIDが参照されている場合
+        """
+        for channel_id, webhooks in section_webhooks.items():
+            if channel_id not in definitions:
                 raise ValueError(
                     f"チャンネルID '{channel_id}' が webhooks セクションで参照されていますが、"
                     f"channels セクションに定義されていません。"
                 )
 
-            # Webhookリストをマージ（重複排除）
-            existing_webhooks = channel_info[channel_id]["webhooks"]
-            for new_webhook in webhooks:
-                if new_webhook not in existing_webhooks:
-                    existing_webhooks.append(new_webhook)
+            merged = definitions[channel_id].webhooks
+            for webhook in webhooks:
+                if webhook in merged:
+                    logger.debug(f"重複したWebhook設定を検出（スキップ）: {webhook.url[:50]}...")
                 else:
-                    logger.debug(
-                        f"重複したWebhook設定を検出（スキップ）: "
-                        f"{new_webhook.url[:50]}..."
-                    )
+                    merged.append(webhook)
 
-        # Step 4: Channel エンティティを生成
-        channels = []
-        for channel_id, info in channel_info.items():
-            if not info["webhooks"]:
-                raise ValueError(
-                    f"チャンネル '{info['name']}' ({channel_id}) には "
-                    f"最低1つのWebhook設定が必要です"
-                )
+    @staticmethod
+    def _build_channel(channel_id: str, definition: _ChannelDefinition) -> Channel:
+        """
+        解析結果から Channel エンティティを生成する
 
-            channel = Channel(
-                id=ChannelId(channel_id),
-                name=info["name"],
-                webhooks=info["webhooks"],
-                mention=info["mention"]
+        Raises:
+            ValueError: Webhookが1つもない、またはIDや名前が不正な場合
+        """
+        if not definition.webhooks:
+            raise ValueError(
+                f"チャンネル '{definition.name}' ({channel_id}) には "
+                f"最低1つのWebhook設定が必要です"
             )
-            channels.append(channel)
 
-            # ログ出力（Webhook数）
-            if len(info["webhooks"]) > 1:
-                logger.info(
-                    f"チャンネル '{info['name']}' は {len(info['webhooks'])} 個の"
-                    f"Webhookで監視されています（重複監視）"
-                )
+        channel = Channel(
+            id=ChannelId(channel_id),
+            name=definition.name,
+            webhooks=definition.webhooks,
+            mention=definition.mention,
+        )
 
-        return channels
+        if len(channel.webhooks) > 1:
+            logger.info(
+                f"チャンネル '{channel.name}' は {len(channel.webhooks)} 個の"
+                f"Webhookで監視されています（重複監視）"
+            )
+        return channel
 
     @staticmethod
     def _validate_webhook_entry(webhook_entry: Dict[str, Any]) -> None:
@@ -259,23 +286,15 @@ class Settings:
         Raises:
             ValueError: 設定が不正な場合
         """
-        # 必須フィールドチェック
         if "url" not in webhook_entry:
-            raise ValueError(
-                "webhooks セクションの各エントリには 'url' が必要です"
-            )
+            raise ValueError("webhooks セクションの各エントリには 'url' が必要です")
 
         if "channels" not in webhook_entry:
-            webhook_name = webhook_entry.get("name", webhook_entry["url"][:50] + "...")
-            raise ValueError(
-                f"webhooks セクションの各エントリには 'channels' が必要です\n"
-                f"Webhook: {webhook_name}"
-            )
+            problem = "webhooks セクションの各エントリには 'channels' が必要です"
+        elif not isinstance(webhook_entry["channels"], list):
+            problem = "webhooks.channels は配列である必要があります"
+        else:
+            return
 
-        # channelsは配列であることを確認
-        if not isinstance(webhook_entry["channels"], list):
-            webhook_name = webhook_entry.get("name", webhook_entry["url"][:50] + "...")
-            raise ValueError(
-                f"webhooks.channels は配列である必要があります\n"
-                f"Webhook: {webhook_name}"
-            )
+        webhook_name = webhook_entry.get("name", webhook_entry["url"][:50] + "...")
+        raise ValueError(f"{problem}\nWebhook: {webhook_name}")
