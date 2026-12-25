@@ -73,7 +73,9 @@ class MonitorStreamsUseCase:
         previous_state = self._state_repo.get_state(channel.id)
 
         # 3. 配信開始を検出
-        if self._change_detector.is_stream_started(previous_state, current_stream):
+        if current_stream is not None and self._change_detector.is_stream_started(
+            previous_state, current_stream
+        ):
             logger.info(f"配信開始を検知: {channel.name} - {current_stream.title}")
 
             # 4. 通知送信
