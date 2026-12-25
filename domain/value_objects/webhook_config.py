@@ -22,11 +22,3 @@ class WebhookConfig:
     def __post_init__(self):
         if not self.WEBHOOK_PATTERN.match(self.url):
             raise ValueError(f"不正なWebhook URL形式: {self.url}")
-
-    def __eq__(self, other) -> bool:
-        if not isinstance(other, WebhookConfig):
-            return False
-        return self.url == other.url and self.mention == other.mention
-
-    def __hash__(self) -> int:
-        return hash((self.url, self.mention))
