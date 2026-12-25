@@ -6,6 +6,7 @@ NotificationGatewayインターフェースの具象実装
 import logging
 import requests
 from datetime import datetime
+from typing import Any, Dict
 
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
@@ -43,22 +44,19 @@ class DiscordNotificationGateway(NotificationGateway):
 
         embed = self._create_embed(channel, stream)
         success_count = 0
-        failed_webhooks = []
+        failures = []
 
         logger.info(f"Discord通知送信開始: {channel.name} (Webhook数: {len(channel.webhooks)})")
 
         for webhook_config in channel.webhooks:
+            short_url = f"{webhook_config.url[:50]}..."
             try:
                 self._send_to_webhook(webhook_config.url, webhook_config.mention, embed)
                 success_count += 1
-                logger.info(
-                    f"Discord通知送信成功: {channel.name} -> {webhook_config.url[:50]}..."
-                )
+                logger.info(f"Discord通知送信成功: {channel.name} -> {short_url}")
             except Exception as e:
-                failed_webhooks.append((webhook_config.url, str(e)))
-                logger.warning(
-                    f"Discord通知送信失敗: {channel.name} -> {webhook_config.url[:50]}... - {e}"
-                )
+                failures.append(f"  - {short_url}: {e}\n")
+                logger.warning(f"Discord通知送信失敗: {channel.name} -> {short_url} - {e}")
 
         # 結果のサマリーをログ出力
         logger.info(
@@ -67,10 +65,9 @@ class DiscordNotificationGateway(NotificationGateway):
 
         # 全て失敗した場合のみエラーを投げる
         if success_count == 0:
-            error_msg = f"全てのWebhookへの送信に失敗: {channel.name}\n"
-            for url, error in failed_webhooks:
-                error_msg += f"  - {url[:50]}...: {error}\n"
-            raise NotificationError(error_msg)
+            raise NotificationError(
+                f"全てのWebhookへの送信に失敗: {channel.name}\n" + "".join(failures)
+            )
 
     def _send_to_webhook(self, webhook_url: str, mention: str, embed: dict) -> None:
         """
@@ -85,7 +82,7 @@ class DiscordNotificationGateway(NotificationGateway):
             NotificationError: 送信に失敗した場合
         """
         try:
-            payload = {"content": mention, "embeds": [embed]}
+            payload: Dict[str, Any] = {"content": mention, "embeds": [embed]}
             response = requests.post(webhook_url, json=payload, timeout=10)
 
             if response.status_code != 204:
