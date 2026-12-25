@@ -12,7 +12,7 @@ import pytz
 
 from domain.entities.channel import Channel
 from application.use_cases.monitor_streams_use_case import MonitorStreamsUseCase
-from infrastructure.youtube.youtube_stream_repository import QuotaExceededError
+from domain.repositories.stream_repository import QuotaExceededError
 
 logger = logging.getLogger(__name__)
 
@@ -91,9 +91,7 @@ class MonitorController:
                 # クォータ超過エラー: JST 18:00まで待機
                 logger.error(f"YouTube APIクォータ超過: {e}")
 
-                # エラーメッセージから待機秒数を抽出
-                wait_seconds = self._extract_wait_seconds(str(e))
-
+                wait_seconds = e.wait_seconds
                 if wait_seconds > 0:
                     hours = wait_seconds // 3600
                     minutes = (wait_seconds % 3600) // 60
@@ -114,23 +112,6 @@ class MonitorController:
                 self._wait_with_interrupt_check(
                     self._check_interval, check_interval=1, show_progress=False
                 )
-
-    def _extract_wait_seconds(self, error_message: str) -> int:
-        """
-        エラーメッセージから待機秒数を抽出
-
-        Args:
-            error_message: エラーメッセージ
-
-        Returns:
-            待機秒数（抽出失敗時は0）
-        """
-        import re
-
-        match = re.search(r"(\d+)秒待機", error_message)
-        if match:
-            return int(match.group(1))
-        return 0
 
     def _wait_with_interrupt_check(
         self, total_seconds: int, check_interval: int = 60, show_progress: bool = True

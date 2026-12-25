@@ -16,7 +16,7 @@ from googleapiclient.errors import HttpError
 
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
-from domain.repositories.stream_repository import StreamRepository
+from domain.repositories.stream_repository import QuotaExceededError, StreamRepository
 from domain.value_objects.stream_status import StreamStatus
 
 logger = logging.getLogger(__name__)
@@ -24,12 +24,6 @@ logger = logging.getLogger(__name__)
 
 class RepositoryError(Exception):
     """リポジトリエラー"""
-
-    pass
-
-
-class QuotaExceededError(Exception):
-    """YouTube APIクォータ超過エラー"""
 
     pass
 
@@ -135,7 +129,9 @@ class YouTubeStreamRepository(StreamRepository):
                 f"YouTube APIクォータ超過を検出しました。JST 18:00まで待機します"
                 f"（約{wait_seconds // 3600}時間{(wait_seconds % 3600) // 60}分）"
             )
-            raise QuotaExceededError(f"クォータ超過。JST 18:00まで{wait_seconds}秒待機が必要です")
+            raise QuotaExceededError(
+                f"クォータ超過。JST 18:00まで{wait_seconds}秒待機が必要です", wait_seconds
+            )
 
         if error.resp.status in self.NON_RETRYABLE_STATUSES:
             raise RepositoryError(f"YouTube API エラー ({operation_name}): {error}") from error

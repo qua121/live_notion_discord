@@ -14,12 +14,11 @@ import logging
 from datetime import datetime
 
 from domain.entities.channel import Channel
-from domain.repositories.stream_repository import StreamRepository
+from domain.repositories.stream_repository import QuotaExceededError, StreamRepository
 from domain.repositories.notification_gateway import NotificationGateway
 from domain.repositories.state_repository import StateRepository
 from application.services.stream_change_detector import StreamChangeDetector
 from application.dto.stream_state_dto import StreamStateDto
-from infrastructure.youtube.youtube_stream_repository import QuotaExceededError
 
 logger = logging.getLogger(__name__)
 
