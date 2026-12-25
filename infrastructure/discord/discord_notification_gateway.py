@@ -6,7 +6,6 @@ NotificationGatewayインターフェースの具象実装
 import logging
 import requests
 from datetime import datetime
-from typing import Optional
 
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream

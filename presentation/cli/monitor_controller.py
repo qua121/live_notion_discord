@@ -55,9 +55,6 @@ class MonitorController:
         logger.info("=" * 60)
         logger.info("監視開始（Ctrl+Cで終了）")
 
-        # 初回は即座にチェック
-        first_check = True
-
         # 監視ループ
         while self._running:
             try:
@@ -85,9 +82,6 @@ class MonitorController:
                         f"次回チェックまで {wait_seconds}秒 待機 "
                         f"(次回: {next_time.strftime('%H:%M:%S')} JST)"
                     )
-
-                    if first_check:
-                        first_check = False
 
                     self._wait_with_interrupt_check(
                         wait_seconds, check_interval=1, show_progress=False

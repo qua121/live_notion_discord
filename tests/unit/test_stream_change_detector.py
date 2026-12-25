@@ -1,6 +1,5 @@
 """StreamChangeDetectorのユニットテスト"""
 
-import pytest
 from datetime import datetime
 
 from domain.entities.stream import Stream

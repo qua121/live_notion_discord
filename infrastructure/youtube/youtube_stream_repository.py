@@ -7,7 +7,7 @@ StreamRepositoryインターフェースの具象実装
 - 合計コスト: 2 units/回（1/50に削減）
 """
 
-from typing import Optional, List, Callable, TypeVar
+from typing import Optional, Callable, TypeVar
 import logging
 import time
 from datetime import datetime, timezone, timedelta
@@ -52,7 +52,6 @@ class YouTubeStreamRepository(StreamRepository):
         Args:
             api_key: YouTube Data API v3のAPIキー
         """
-        self._api_key = api_key
         self._youtube = build("youtube", "v3", developerKey=api_key)
 
     @staticmethod

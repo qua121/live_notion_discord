@@ -5,7 +5,6 @@ Composition Root: 依存性の注入を行う
 """
 
 import logging
-from pathlib import Path
 
 from config.settings import Settings
 from infrastructure.logging.logger_config import setup_logging
