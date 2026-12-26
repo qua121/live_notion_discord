@@ -26,11 +26,3 @@ class WebhookConfig:
                 "不正なWebhook URL形式: "
                 "https://discord.com/api/webhooks/{ID}/{トークン} の形で設定してください"
             )
-
-    def __eq__(self, other) -> bool:
-        if not isinstance(other, WebhookConfig):
-            return False
-        return self.url == other.url and self.mention == other.mention
-
-    def __hash__(self) -> int:
-        return hash((self.url, self.mention))

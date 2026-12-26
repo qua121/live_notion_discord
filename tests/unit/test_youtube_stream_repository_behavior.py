@@ -1,0 +1,218 @@
+"""YouTubeStreamRepositoryの動作を固定するテスト（APIはモック、通信なし）"""
+
+import json
+import logging
+from datetime import datetime, timezone
+from unittest.mock import Mock, patch
+
+import pytest
+from googleapiclient.errors import HttpError
+
+from domain.entities.channel import Channel
+from domain.value_objects.channel_id import ChannelId
+from domain.value_objects.stream_status import StreamStatus
+from domain.value_objects.webhook_config import WebhookConfig
+from infrastructure.youtube.youtube_stream_repository import (
+    QuotaExceededError,
+    RepositoryError,
+    YouTubeStreamRepository,
+)
+
+MODULE = "infrastructure.youtube.youtube_stream_repository"
+
+
+def http_error(status: int, reason: str = "someReason") -> HttpError:
+    """YouTube APIと同じ形のエラー本文を持つHttpErrorを作成"""
+    body = {"error": {"message": "msg", "errors": [{"reason": reason, "message": "msg"}]}}
+    response = Mock(status=status, reason="reason")
+    return HttpError(response, json.dumps(body).encode("utf-8"))
+
+
+def video(video_id: str, broadcast: str, **extra) -> dict:
+    """videos.listの1件分のレスポンスを作成"""
+    return {
+        "id": video_id,
+        "snippet": {
+            "title": f"タイトル{video_id}",
+            "liveBroadcastContent": broadcast,
+            "publishedAt": "2026-01-01T00:00:00Z",
+            "thumbnails": {"high": {"url": f"https://example.com/{video_id}.jpg"}},
+        },
+        **extra,
+    }
+
+
+PLAYLIST = {"items": [{"contentDetails": {"videoId": v}} for v in ("v1", "v2")]}
+
+
+@pytest.fixture
+def channel():
+    return Channel(
+        id=ChannelId("UC1234567890123456789012"),
+        name="配信者A",
+        webhooks=[WebhookConfig(url="https://discord.com/api/webhooks/1/a")],
+    )
+
+
+@pytest.fixture
+def youtube():
+    return Mock()
+
+
+@pytest.fixture
+def repository(youtube):
+    with patch(f"{MODULE}.build", return_value=youtube):
+        return YouTubeStreamRepository("dummy-key")
+
+
+@pytest.fixture
+def sleep():
+    with patch(f"{MODULE}.time.sleep") as mock_sleep:
+        yield mock_sleep
+
+
+def set_responses(youtube, playlist, videos=()):
+    """各APIのexecute()が順に返す値（例外なら送出）を設定"""
+    youtube.playlistItems().list().execute.side_effect = list(playlist)
+    youtube.videos().list().execute.side_effect = list(videos)
+    youtube.playlistItems().list.reset_mock()
+    youtube.videos().list.reset_mock()
+
+
+class TestGetCurrentStream:
+    """配信情報の取得"""
+
+    def test_returns_first_live_video(self, repository, youtube, channel, caplog):
+        live = video(
+            "v2",
+            "live",
+            status={"privacyStatus": "public", "madeForKids": False},
+            liveStreamingDetails={"actualStartTime": "2026-01-02T03:04:05Z"},
+        )
+        set_responses(
+            youtube, [PLAYLIST], [{"items": [video("v1", "upcoming"), live, video("v3", "live")]}]
+        )
+
+        with caplog.at_level(logging.DEBUG, logger=MODULE):
+            stream = repository.get_current_stream(channel)
+
+        assert stream.video_id == "v2"
+        assert stream.title == "タイトルv2"
+        assert stream.thumbnail_url == "https://example.com/v2.jpg"
+        assert stream.started_at == datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+        assert stream.status is StreamStatus.LIVE
+        youtube.playlistItems().list.assert_called_once_with(
+            part="contentDetails", playlistId="UU1234567890123456789012", maxResults=20
+        )
+        youtube.videos().list.assert_called_once_with(
+            part="snippet,liveStreamingDetails,status", id="v1,v2"
+        )
+        assert caplog.messages == [
+            "配信検出: タイトルv2 (ID: v2) - Privacy: public, MadeForKids: False",
+            "配信中: 配信者A - タイトルv2",
+        ]
+
+    @pytest.mark.parametrize("details", [{}, {"liveStreamingDetails": {}}])
+    def test_falls_back_to_published_at(self, repository, youtube, channel, details):
+        set_responses(youtube, [PLAYLIST], [{"items": [video("v1", "live", **details)]}])
+
+        stream = repository.get_current_stream(channel)
+
+        assert stream.started_at == datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    def test_returns_none_when_no_live_video(self, repository, youtube, channel, caplog):
+        set_responses(youtube, [PLAYLIST], [{"items": [video("v1", "upcoming")]}])
+
+        with caplog.at_level(logging.DEBUG, logger=MODULE):
+            assert repository.get_current_stream(channel) is None
+
+        assert caplog.messages == ["配信なし: 配信者A"]
+
+    def test_skips_videos_list_when_playlist_is_empty(self, repository, youtube, channel, caplog):
+        set_responses(youtube, [{"items": []}])
+
+        with caplog.at_level(logging.DEBUG, logger=MODULE):
+            assert repository.get_current_stream(channel) is None
+
+        youtube.videos().list.assert_not_called()
+        assert caplog.messages == ["動画なし: 配信者A"]
+
+    def test_wraps_malformed_response(self, repository, youtube, channel, caplog):
+        set_responses(youtube, [{"items": [{}]}])
+
+        with pytest.raises(RepositoryError, match="^配信情報取得エラー: 'contentDetails'$"):
+            repository.get_current_stream(channel)
+
+        assert caplog.messages == ["予期しないエラー (配信者A): 'contentDetails'"]
+
+
+class TestRetry:
+    """リトライとエラーの分類"""
+
+    @pytest.mark.parametrize(
+        "error, log_text",
+        [
+            (http_error(500), "失敗"),
+            (TimeoutError("timed out"), "で予期しないエラー"),
+        ],
+    )
+    def test_recovers_after_retry(
+        self, repository, youtube, channel, sleep, caplog, error, log_text
+    ):
+        set_responses(youtube, [error, error, PLAYLIST], [{"items": []}])
+
+        assert repository.get_current_stream(channel) is None
+
+        assert youtube.playlistItems().list.call_count == 3
+        assert [c.args for c in sleep.call_args_list] == [(1,), (2,)]
+        assert caplog.messages == [
+            f"playlistItems.list (配信者A) {log_text} (試行 1/3): {error}. 1秒後にリトライします...",
+            f"playlistItems.list (配信者A) {log_text} (試行 2/3): {error}. 2秒後にリトライします...",
+        ]
+
+    def test_gives_up_after_max_retries(self, repository, youtube, channel, sleep, caplog):
+        error = http_error(503)
+        set_responses(youtube, [PLAYLIST], [error] * 3)
+
+        with pytest.raises(RepositoryError) as exc_info:
+            repository.get_current_stream(channel)
+
+        assert str(exc_info.value) == (
+            f"videos.list (配信者A) が3回のリトライ後も失敗しました: {error}"
+        )
+        assert exc_info.value.__cause__ is error
+        assert youtube.playlistItems().list.call_count == 1
+        assert youtube.videos().list.call_count == 3
+        # 最後の失敗のあとは待たないが、ログは3回出る
+        assert [c.args for c in sleep.call_args_list] == [(1,), (2,)]
+        assert caplog.messages[-1].endswith("(試行 3/3): " + f"{error}. 4秒後にリトライします...")
+
+    @pytest.mark.parametrize("status", [400, 403, 404])
+    def test_does_not_retry_client_errors(
+        self, repository, youtube, channel, sleep, caplog, status
+    ):
+        error = http_error(status)
+        set_responses(youtube, [error])
+
+        with pytest.raises(RepositoryError) as exc_info:
+            repository.get_current_stream(channel)
+
+        assert str(exc_info.value) == f"YouTube API エラー (playlistItems.list (配信者A)): {error}"
+        assert exc_info.value.__cause__ is error
+        assert youtube.playlistItems().list.call_count == 1
+        sleep.assert_not_called()
+        assert caplog.messages == []
+
+    def test_quota_exceeded(self, repository, youtube, channel, sleep, caplog):
+        set_responses(youtube, [http_error(403, "quotaExceeded")])
+
+        with patch.object(repository, "_calculate_wait_until_jst_18", return_value=7384):
+            with pytest.raises(QuotaExceededError) as exc_info:
+                repository.get_current_stream(channel)
+
+        assert str(exc_info.value) == "クォータ超過。JST 18:00まで7384秒待機が必要です"
+        assert youtube.playlistItems().list.call_count == 1
+        sleep.assert_not_called()
+        assert caplog.messages == [
+            "YouTube APIクォータ超過を検出しました。JST 18:00まで待機します（約2時間3分）"
+        ]

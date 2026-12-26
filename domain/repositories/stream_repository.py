@@ -9,6 +9,19 @@ from domain.entities.channel import Channel
 from domain.entities.stream import Stream
 
 
+class QuotaExceededError(Exception):
+    """配信情報の取得元のクォータ超過エラー"""
+
+    def __init__(self, message: str, wait_seconds: int):
+        """
+        Args:
+            message: エラーメッセージ
+            wait_seconds: クォータが回復するまでの待機秒数
+        """
+        super().__init__(message)
+        self.wait_seconds = wait_seconds
+
+
 class StreamRepository(ABC):
     """配信情報を取得するためのリポジトリインターフェース"""
 
@@ -24,6 +37,7 @@ class StreamRepository(ABC):
             配信中の場合はStreamオブジェクト、配信していない場合はNone
 
         Raises:
+            QuotaExceededError: クォータ超過エラー
             RepositoryError: APIエラーやネットワークエラー
         """
         pass

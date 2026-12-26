@@ -1,10 +1,6 @@
 """Settings設定ファイル読み込みと移行のユニットテスト"""
 
-import pytest
 import json
-import tempfile
-import os
-from pathlib import Path
 from config.settings import Settings
 
 

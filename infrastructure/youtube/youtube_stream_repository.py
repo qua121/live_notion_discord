@@ -7,7 +7,7 @@ StreamRepositoryインターフェースの具象実装
 - 合計コスト: 2 units/回（1/50に削減）
 """
 
-from typing import Optional, List, Callable, TypeVar
+from typing import Any, Callable, Dict, List, Optional, TypeVar
 import logging
 import time
 from datetime import datetime, timezone, timedelta
@@ -16,7 +16,7 @@ from googleapiclient.errors import HttpError
 
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
-from domain.repositories.stream_repository import StreamRepository
+from domain.repositories.stream_repository import QuotaExceededError, StreamRepository
 from domain.value_objects.stream_status import StreamStatus
 
 logger = logging.getLogger(__name__)
@@ -24,12 +24,6 @@ logger = logging.getLogger(__name__)
 
 class RepositoryError(Exception):
     """リポジトリエラー"""
-
-    pass
-
-
-class QuotaExceededError(Exception):
-    """YouTube APIクォータ超過エラー"""
 
     pass
 
@@ -46,13 +40,13 @@ class YouTubeStreamRepository(StreamRepository):
     # リトライ設定
     MAX_RETRIES = 3
     RETRY_BACKOFF_BASE = 2  # 秒
+    NON_RETRYABLE_STATUSES = (400, 403, 404)
 
     def __init__(self, api_key: str):
         """
         Args:
             api_key: YouTube Data API v3のAPIキー
         """
-        self._api_key = api_key
         self._youtube = build("youtube", "v3", developerKey=api_key)
 
     @staticmethod
@@ -95,49 +89,22 @@ class YouTubeStreamRepository(StreamRepository):
             QuotaExceededError: クォータ超過エラーの場合
             RepositoryError: その他のエラーでリトライ回数を超えた場合
         """
-        last_error = None
+        last_error: Optional[Exception] = None
 
         for attempt in range(self.MAX_RETRIES):
             try:
                 return func()
-            except HttpError as e:
-                # クォータ超過エラーをチェック
-                if e.resp.status == 403:
-                    error_details = e.error_details if hasattr(e, "error_details") else []
-                    for error in error_details:
-                        if error.get("reason") == "quotaExceeded":
-                            # クォータ超過エラー
-                            wait_seconds = self._calculate_wait_until_jst_18()
-                            logger.error(
-                                f"YouTube APIクォータ超過を検出しました。"
-                                f"JST 18:00まで待機します（約{wait_seconds // 3600}時間{(wait_seconds % 3600) // 60}分）"
-                            )
-                            raise QuotaExceededError(
-                                f"クォータ超過。JST 18:00まで{wait_seconds}秒待機が必要です"
-                            )
-
-                    # クォータ以外の403エラー（権限エラーなど）
-                    raise RepositoryError(f"YouTube API エラー ({operation_name}): {e}") from e
-
-                # 400 (bad request) や 404 はリトライしない
-                if e.resp.status in [400, 404]:
-                    raise RepositoryError(f"YouTube API エラー ({operation_name}): {e}") from e
-
-                # 500番台エラーはリトライ対象
-                last_error = e
-                wait_time = self.RETRY_BACKOFF_BASE**attempt
-                logger.warning(
-                    f"{operation_name} 失敗 (試行 {attempt + 1}/{self.MAX_RETRIES}): {e}. "
-                    f"{wait_time}秒後にリトライします..."
-                )
-                if attempt < self.MAX_RETRIES - 1:
-                    time.sleep(wait_time)
             except Exception as e:
-                # その他の例外もリトライ対象
+                if isinstance(e, HttpError):
+                    self._raise_if_not_retryable(e, operation_name)
+                    failure = "失敗"
+                else:
+                    failure = "で予期しないエラー"
+
                 last_error = e
                 wait_time = self.RETRY_BACKOFF_BASE**attempt
                 logger.warning(
-                    f"{operation_name} で予期しないエラー (試行 {attempt + 1}/{self.MAX_RETRIES}): {e}. "
+                    f"{operation_name} {failure} (試行 {attempt + 1}/{self.MAX_RETRIES}): {e}. "
                     f"{wait_time}秒後にリトライします..."
                 )
                 if attempt < self.MAX_RETRIES - 1:
@@ -147,6 +114,35 @@ class YouTubeStreamRepository(StreamRepository):
         raise RepositoryError(
             f"{operation_name} が{self.MAX_RETRIES}回のリトライ後も失敗しました: {last_error}"
         ) from last_error
+
+    def _raise_if_not_retryable(self, error: HttpError, operation_name: str) -> None:
+        """
+        リトライしても回復しないHTTPエラーなら例外を送出する（500番台などは何もしない）
+
+        Raises:
+            QuotaExceededError: クォータ超過エラーの場合
+            RepositoryError: 400、403（権限エラーなど）、404の場合
+        """
+        if self._is_quota_exceeded(error):
+            wait_seconds = self._calculate_wait_until_jst_18()
+            logger.error(
+                f"YouTube APIクォータ超過を検出しました。JST 18:00まで待機します"
+                f"（約{wait_seconds // 3600}時間{(wait_seconds % 3600) // 60}分）"
+            )
+            raise QuotaExceededError(
+                f"クォータ超過。JST 18:00まで{wait_seconds}秒待機が必要です", wait_seconds
+            )
+
+        if error.resp.status in self.NON_RETRYABLE_STATUSES:
+            raise RepositoryError(f"YouTube API エラー ({operation_name}): {error}") from error
+
+    @staticmethod
+    def _is_quota_exceeded(error: HttpError) -> bool:
+        """クォータ超過による403エラーかどうか"""
+        if error.resp.status != 403:
+            return False
+        error_details = getattr(error, "error_details", [])
+        return any(detail.get("reason") == "quotaExceeded" for detail in error_details)
 
     def _get_uploads_playlist_id(self, channel_id: str) -> str:
         """
@@ -177,99 +173,83 @@ class YouTubeStreamRepository(StreamRepository):
         合計: 2 units/回
         """
         try:
-            # Step 1: アップロードプレイリストIDを取得
-            uploads_playlist_id = self._get_uploads_playlist_id(str(channel.id))
-
-            # Step 2: playlistItems.listで最新N件の動画IDを取得 (1 unit) - リトライ付き
-            def fetch_playlist_items():
-                playlist_request = self._youtube.playlistItems().list(
-                    part="contentDetails",
-                    playlistId=uploads_playlist_id,
-                    maxResults=self.MAX_RECENT_VIDEOS,
-                )
-                return playlist_request.execute()
-
-            playlist_response = self._retry_on_error(
-                fetch_playlist_items, f"playlistItems.list ({channel.name})"
-            )
-
-            items = playlist_response.get("items", [])
-            if not items:
+            video_ids = self._fetch_recent_video_ids(channel)
+            if not video_ids:
                 logger.debug(f"動画なし: {channel.name}")
                 return None
 
-            # 動画IDのリストを作成
-            video_ids = [item["contentDetails"]["videoId"] for item in items]
-
-            # Step 3: videos.listで一括取得 (1 unit) - リトライ付き
-            def fetch_videos():
-                videos_request = self._youtube.videos().list(
-                    part="snippet,liveStreamingDetails,status", id=",".join(video_ids)
-                )
-                return videos_request.execute()
-
-            videos_response = self._retry_on_error(fetch_videos, f"videos.list ({channel.name})")
-
-            # Step 4: liveBroadcastContent='live'の動画を探す
-            for video in videos_response.get("items", []):
-                snippet = video["snippet"]
-                status = video.get("status", {})
-                live_broadcast_content = snippet.get("liveBroadcastContent", "none")
-
-                if live_broadcast_content == "live":
-                    # 配信中の動画を発見
-                    video_id = video["id"]
-                    title = snippet.get("title", "")
-                    privacy_status = status.get("privacyStatus", "unknown")
-                    made_for_kids = status.get("madeForKids", False)
-
-                    # デバッグログ: プライバシー情報を出力
-                    logger.info(
-                        f"配信検出: {title} (ID: {video_id}) - "
-                        f"Privacy: {privacy_status}, MadeForKids: {made_for_kids}"
-                    )
-
-                    # TODO: メンバー限定配信の判定ロジック（Phase 2で検討）
-                    # if privacy_status == "unlisted" or ... :
-                    #     logger.warning(f"メンバー限定配信の可能性: {title}")
-
-                    # liveStreamingDetailsから実際の開始時刻を取得
-                    live_details = video.get("liveStreamingDetails", {})
-                    actual_start_time = live_details.get("actualStartTime")
-
-                    if actual_start_time:
-                        started_at = datetime.fromisoformat(
-                            actual_start_time.replace("Z", "+00:00")
-                        )
-                    else:
-                        # フォールバック: 公開日時を使用
-                        started_at = datetime.fromisoformat(
-                            snippet["publishedAt"].replace("Z", "+00:00")
-                        )
-
-                    stream = Stream(
-                        video_id=video_id,
-                        title=title,
-                        thumbnail_url=snippet["thumbnails"]["high"]["url"],
-                        started_at=started_at,
-                        status=StreamStatus.LIVE,
-                    )
-
+            for video in self._fetch_videos(video_ids, channel):
+                if video["snippet"].get("liveBroadcastContent", "none") == "live":
+                    stream = self._to_live_stream(video)
                     logger.debug(f"配信中: {channel.name} - {stream.title}")
                     return stream
 
-            # 配信中の動画がない
             logger.debug(f"配信なし: {channel.name}")
             return None
 
-        except QuotaExceededError:
-            # クォータ超過エラーはそのまま再送出
-            raise
-
-        except RepositoryError:
-            # _retry_on_error から投げられたエラーはそのまま再送出
+        except (QuotaExceededError, RepositoryError):
+            # 分類済みのエラーはそのまま再送出
             raise
 
         except Exception as e:
             logger.error(f"予期しないエラー ({channel.name}): {e}", exc_info=True)
             raise RepositoryError(f"配信情報取得エラー: {e}") from e
+
+    def _fetch_recent_video_ids(self, channel: Channel) -> List[str]:
+        """playlistItems.list で最新N件の動画IDを取得 (1 unit)"""
+        uploads_playlist_id = self._get_uploads_playlist_id(str(channel.id))
+
+        response = self._retry_on_error(
+            lambda: self._youtube.playlistItems()
+            .list(
+                part="contentDetails",
+                playlistId=uploads_playlist_id,
+                maxResults=self.MAX_RECENT_VIDEOS,
+            )
+            .execute(),
+            f"playlistItems.list ({channel.name})",
+        )
+        return [item["contentDetails"]["videoId"] for item in response.get("items") or []]
+
+    def _fetch_videos(self, video_ids: List[str], channel: Channel) -> List[Dict[str, Any]]:
+        """videos.list で動画情報を一括取得 (1 unit)"""
+        response = self._retry_on_error(
+            lambda: self._youtube.videos()
+            .list(part="snippet,liveStreamingDetails,status", id=",".join(video_ids))
+            .execute(),
+            f"videos.list ({channel.name})",
+        )
+        videos: List[Dict[str, Any]] = response.get("items", [])
+        return videos
+
+    @staticmethod
+    def _to_live_stream(video: Dict[str, Any]) -> Stream:
+        """videos.list の1件（配信中）を Stream に変換"""
+        snippet = video["snippet"]
+        status = video.get("status", {})
+        video_id = video["id"]
+        title = snippet.get("title", "")
+
+        # プライバシー情報もログに残す
+        logger.info(
+            f"配信検出: {title} (ID: {video_id}) - "
+            f"Privacy: {status.get('privacyStatus', 'unknown')}, "
+            f"MadeForKids: {status.get('madeForKids', False)}"
+        )
+
+        # TODO: メンバー限定配信の判定ロジック（Phase 2で検討）
+        # if privacy_status == "unlisted" or ... :
+        #     logger.warning(f"メンバー限定配信の可能性: {title}")
+
+        # 実際の開始時刻がなければ公開日時を使用
+        started_at = (
+            video.get("liveStreamingDetails", {}).get("actualStartTime") or snippet["publishedAt"]
+        )
+
+        return Stream(
+            video_id=video_id,
+            title=title,
+            thumbnail_url=snippet["thumbnails"]["high"]["url"],
+            started_at=datetime.fromisoformat(started_at.replace("Z", "+00:00")),
+            status=StreamStatus.LIVE,
+        )

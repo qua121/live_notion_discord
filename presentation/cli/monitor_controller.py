@@ -6,15 +6,17 @@
 import logging
 import time
 import signal
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List
 import pytz
 
 from domain.entities.channel import Channel
 from application.use_cases.monitor_streams_use_case import MonitorStreamsUseCase
-from infrastructure.youtube.youtube_stream_repository import QuotaExceededError
+from domain.repositories.stream_repository import QuotaExceededError
 
 logger = logging.getLogger(__name__)
+
+JST = pytz.timezone("Asia/Tokyo")
 
 
 class MonitorController:
@@ -42,6 +44,24 @@ class MonitorController:
         signal.signal(signal.SIGINT, self._handle_shutdown)
         signal.signal(signal.SIGTERM, self._handle_shutdown)
 
+        self._log_startup()
+
+        # 監視ループ（初回は即座にチェック）
+        while self._running:
+            try:
+                self._run_cycle()
+
+            except QuotaExceededError as e:
+                self._handle_quota_exceeded(e)
+
+            except Exception as e:
+                logger.error(f"監視ループでエラー発生: {e}", exc_info=True)
+                self._wait_with_interrupt_check(
+                    self._check_interval, check_interval=1, show_progress=False
+                )
+
+    def _log_startup(self) -> None:
+        """起動時の設定内容をログ出力"""
         logger.info("=" * 60)
         logger.info("YouTube配信監視システム起動")
         logger.info(f"監視チャンネル数: {len(self._channels)}")
@@ -55,88 +75,45 @@ class MonitorController:
         logger.info("=" * 60)
         logger.info("監視開始（Ctrl+Cで終了）")
 
-        # 初回は即座にチェック
-        first_check = True
+    def _run_cycle(self) -> None:
+        """全チャンネルを1回チェックし、次の5分の倍数まで待機"""
+        logger.info(f"チェック実行: {datetime.now(JST).strftime('%Y-%m-%d %H:%M:%S JST')}")
 
-        # 監視ループ
-        while self._running:
-            try:
-                # 現在時刻（JST）を取得
-                jst = pytz.timezone("Asia/Tokyo")
-                now_jst = datetime.now(jst)
-                logger.info(f"チェック実行: {now_jst.strftime('%Y-%m-%d %H:%M:%S JST')}")
+        self._use_case.execute(self._channels)
 
-                self._use_case.execute(self._channels)
+        if not self._running:
+            return
 
-                if self._running:  # 終了フラグチェック
-                    # 次の5の倍数まで待機
-                    wait_seconds = self._calculate_wait_until_next_5min()
+        wait_seconds = self._calculate_wait_until_next_5min()
+        next_time = self._next_5min(datetime.now(JST))
+        logger.info(
+            f"次回チェックまで {wait_seconds}秒 待機 "
+            f"(次回: {next_time.strftime('%H:%M:%S')} JST)"
+        )
+        self._wait_with_interrupt_check(wait_seconds, check_interval=1, show_progress=False)
 
-                    # 次のチェック時刻を計算（表示用）
-                    next_time = datetime.now(jst).replace(second=0, microsecond=0)
-                    minutes_now = next_time.minute
-                    next_5min = ((minutes_now // 5) + 1) * 5
-                    if next_5min >= 60:
-                        next_time = next_time.replace(hour=(next_time.hour + 1) % 24, minute=0)
-                    else:
-                        next_time = next_time.replace(minute=next_5min)
+    def _handle_quota_exceeded(self, error: QuotaExceededError) -> None:
+        """クォータ超過時にJST 18:00まで待機"""
+        logger.error(f"YouTube APIクォータ超過: {error}")
 
-                    logger.info(
-                        f"次回チェックまで {wait_seconds}秒 待機 "
-                        f"(次回: {next_time.strftime('%H:%M:%S')} JST)"
-                    )
+        if error.wait_seconds <= 0:
+            logger.error("待機時間の計算に失敗しました。60秒後にリトライします...")
+            self._wait_with_interrupt_check(60, check_interval=1, show_progress=False)
+            return
 
-                    if first_check:
-                        first_check = False
+        logger.info(f"JST 18:00まで待機します（{self._format_duration(error.wait_seconds)}）...")
+        logger.info("待機中はCtrl+Cで中断できます")
 
-                    self._wait_with_interrupt_check(
-                        wait_seconds, check_interval=1, show_progress=False
-                    )
+        # 待機（1分ごとに終了フラグを確認）
+        self._wait_with_interrupt_check(error.wait_seconds)
 
-            except QuotaExceededError as e:
-                # クォータ超過エラー: JST 18:00まで待機
-                logger.error(f"YouTube APIクォータ超過: {e}")
+        if self._running:
+            logger.info("待機完了。監視を再開します...")
 
-                # エラーメッセージから待機秒数を抽出
-                wait_seconds = self._extract_wait_seconds(str(e))
-
-                if wait_seconds > 0:
-                    hours = wait_seconds // 3600
-                    minutes = (wait_seconds % 3600) // 60
-                    logger.info(f"JST 18:00まで待機します（約{hours}時間{minutes}分）...")
-                    logger.info("待機中はCtrl+Cで中断できます")
-
-                    # 待機（1分ごとにチェックして終了フラグを確認）
-                    self._wait_with_interrupt_check(wait_seconds)
-
-                    if self._running:
-                        logger.info("待機完了。監視を再開します...")
-                else:
-                    logger.error("待機時間の計算に失敗しました。60秒後にリトライします...")
-                    self._wait_with_interrupt_check(60, check_interval=1, show_progress=False)
-
-            except Exception as e:
-                logger.error(f"監視ループでエラー発生: {e}", exc_info=True)
-                self._wait_with_interrupt_check(
-                    self._check_interval, check_interval=1, show_progress=False
-                )
-
-    def _extract_wait_seconds(self, error_message: str) -> int:
-        """
-        エラーメッセージから待機秒数を抽出
-
-        Args:
-            error_message: エラーメッセージ
-
-        Returns:
-            待機秒数（抽出失敗時は0）
-        """
-        import re
-
-        match = re.search(r"(\d+)秒待機", error_message)
-        if match:
-            return int(match.group(1))
-        return 0
+    @staticmethod
+    def _format_duration(seconds: int) -> str:
+        """秒数を「約N時間M分」の形式に変換"""
+        return f"約{seconds // 3600}時間{(seconds % 3600) // 60}分"
 
     def _wait_with_interrupt_check(
         self, total_seconds: int, check_interval: int = 60, show_progress: bool = True
@@ -158,9 +135,7 @@ class MonitorController:
 
             # 進捗をログ出力（10分ごと、show_progressがTrueの場合のみ）
             if show_progress and remaining > 0 and remaining % 600 == 0:
-                hours = remaining // 3600
-                minutes = (remaining % 3600) // 60
-                logger.info(f"残り待機時間: 約{hours}時間{minutes}分")
+                logger.info(f"残り待機時間: {self._format_duration(remaining)}")
 
     def _calculate_wait_until_next_5min(self) -> int:
         """
@@ -174,27 +149,13 @@ class MonitorController:
         Returns:
             次の5分の倍数まで何秒待つか
         """
-        jst = pytz.timezone("Asia/Tokyo")
-        now_jst = datetime.now(jst)
+        now = datetime.now(JST).replace(microsecond=0)
+        return int((self._next_5min(now) - now).total_seconds())
 
-        # 現在の分と秒
-        current_minute = now_jst.minute
-        current_second = now_jst.second
-
-        # 次の5の倍数の分を計算
-        next_5min = ((current_minute // 5) + 1) * 5
-
-        # 次の5分の倍数までの秒数を計算
-        if next_5min >= 60:
-            # 次の時間に繰り上がる場合
-            minutes_to_wait = 60 - current_minute
-            seconds_to_wait = minutes_to_wait * 60 - current_second
-        else:
-            # 同じ時間内の場合
-            minutes_to_wait = next_5min - current_minute
-            seconds_to_wait = minutes_to_wait * 60 - current_second
-
-        return seconds_to_wait
+    @staticmethod
+    def _next_5min(now: datetime) -> datetime:
+        """nowより後で最初の、分が5の倍数になる時刻"""
+        return now.replace(second=0, microsecond=0) + timedelta(minutes=5 - now.minute % 5)
 
     def _handle_shutdown(self, signum, frame):
         """シャットダウンハンドラー"""
