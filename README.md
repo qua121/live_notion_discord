@@ -123,6 +123,7 @@ pip install -r requirements.txt
 - `requests` - Discord Webhook通信用
 - `google-api-python-client` - YouTube Data API v3クライアント
 - `python-dotenv` - 環境変数管理
+- `pytz` - 日本時間の計算
 
 ### 3. YouTube Data API v3キーの取得
 
@@ -385,6 +386,9 @@ v1.2.0から、より便利な**Webhook中心設定形式**をサポートしま
 ```bash
 python main.py
 ```
+
+`pip install .` でインストールした場合は、`youtube-monitor` コマンドでも起動できます。
+設定、ログ、状態のファイルは実行した場所からの相対パスで読み書きするため、`config/.env` と `config/config.json` があるフォルダーで実行してください。
 
 ### 停止
 

@@ -40,7 +40,8 @@ requires-python = ">=3.10"
 dependencies = [
     "requests>=2.31.0",
     "google-api-python-client>=2.100.0",
-    "python-dotenv>=1.0.0"
+    "python-dotenv>=1.0.0",
+    "pytz>=2024.1"
 ]
 
 [project.optional-dependencies]
@@ -64,6 +65,7 @@ Changelog = "https://github.com/YOUR_USERNAME/live-stream-discord-bot/blob/main/
 youtube-monitor = "main:main"
 
 [tool.setuptools]
+py-modules = ["main"]
 packages = [
     "domain",
     "domain.entities",
