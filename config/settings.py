@@ -128,7 +128,7 @@ class Settings:
         # 旧形式: mentionフィールドのみの場合
         # 環境変数のDISCORD_WEBHOOK_URLを使用して自動変換
         logger.warning(
-            f"チャンネル '{channel_data['name']}' は旧形式の設定を使用しています。"
+            f"チャンネル '{channel_data.get('name', channel_data['id'])}' は旧形式の設定を使用しています。"
             f"新形式への移行を推奨します。詳細はREADME.mdを参照してください。"
         )
 
@@ -157,7 +157,9 @@ class Settings:
         definitions: Dict[str, _ChannelDefinition] = {}
         for channel_data in config_data.get("channels", []):
             channel_id = channel_data["id"]
-            definitions[channel_id] = cls._parse_channel(channel_data, default_webhook_url)
+            definitions[channel_id] = cls._parse_channel(
+                channel_data, default_webhook_url, has_webhooks_section="webhooks" in config_data
+            )
 
         cls._merge_section_webhooks(definitions, section_webhooks)
 
@@ -209,13 +211,23 @@ class Settings:
 
     @classmethod
     def _parse_channel(
-        cls, channel_data: Dict[str, Any], default_webhook_url: str
+        cls, channel_data: Dict[str, Any], default_webhook_url: str, has_webhooks_section: bool
     ) -> _ChannelDefinition:
-        """channels セクションの1件を解析する（個別のWebhook設定がなければ webhooks は空）"""
-        name = channel_data["name"]
+        """
+        channels セクションの1件を解析する
+
+        name がなければチャンネルIDを名前にする。上位の webhooks セクションがない設定では、
+        通知先の指定がなければ環境変数のWebhookを使う。
+
+        Args:
+            channel_data: チャンネル設定の辞書
+            default_webhook_url: 環境変数のDISCORD_WEBHOOK_URL
+            has_webhooks_section: 上位の webhooks セクションがあるか
+        """
+        name = channel_data.get("name", channel_data["id"])
 
         webhooks: List[WebhookConfig] = []
-        if "webhooks" in channel_data or "mention" in channel_data:
+        if "webhooks" in channel_data or "mention" in channel_data or not has_webhooks_section:
             webhooks = cls._parse_webhooks(channel_data, default_webhook_url)
 
         return _ChannelDefinition(

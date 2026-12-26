@@ -71,8 +71,20 @@ def test_merge_order_and_logs(load):
     "config_data, message",
     [
         (
-            {"channels": [{"id": ID_1, "name": "A"}]},
+            {"channels": [{"id": ID_1, "name": "A", "webhooks": []}]},
             f"チャンネル 'A' ({ID_1}) には 最低1つのWebhook設定が必要です",
+        ),
+        (
+            # webhooks セクションへの書き忘れを、環境変数のWebhookへの @everyone にしない
+            {
+                "webhooks": [{"url": URL_1, "channels": [ID_1]}],
+                "channels": [{"id": ID_1, "name": "A"}, {"id": ID_2, "name": "B"}],
+            },
+            f"チャンネル 'B' ({ID_2}) には 最低1つのWebhook設定が必要です",
+        ),
+        (
+            {"webhooks": [], "channels": [{"id": ID_1}]},
+            f"チャンネル '{ID_1}' ({ID_1}) には 最低1つのWebhook設定が必要です",
         ),
         (
             {"webhooks": [{"url": URL_1}]},
@@ -98,3 +110,35 @@ def test_error_messages(load, config_data, message):
 
 def test_empty_config_has_no_channels(load):
     assert load({}) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "channel_data, name, mention",
+    [
+        ({"id": ID_1, "mention": "@here"}, ID_1, "@here"),
+        ({"id": ID_1, "name": "A"}, "A", "@everyone"),
+        ({"id": ID_1}, ID_1, "@everyone"),
+    ],
+)
+def test_optional_channel_fields(load, channel_data, name, mention):
+    """name と mention は省略でき、通知先は環境変数のWebhookになる"""
+    channels, _ = load({"channels": [channel_data]})
+
+    assert [(c.name, c.webhooks) for c in channels] == [
+        (name, [WebhookConfig(DEFAULT_URL, mention)])
+    ]
+
+
+def test_default_webhook_is_not_added_to_configured_channels(load):
+    """webhooks で通知先を指定したチャンネルには、環境変数のWebhookを加えない"""
+    channels, _ = load(
+        {
+            "webhooks": [{"url": URL_1, "channels": [ID_1]}],
+            "channels": [{"id": ID_1}, {"id": ID_2, "webhooks": [{"url": URL_2}]}],
+        }
+    )
+
+    assert [(c.name, c.webhooks) for c in channels] == [
+        (ID_1, [WebhookConfig(URL_1)]),
+        (ID_2, [WebhookConfig(URL_2)]),
+    ]
