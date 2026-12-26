@@ -1,8 +1,31 @@
 """ロギング設定"""
 
 import logging
+import re
 from pathlib import Path
 from logging.handlers import RotatingFileHandler
+
+# リクエストURLに含まれるAPIキー（?key=... / &key=...）
+_API_KEY_PATTERN = re.compile(r"([?&]key=)[^&\s\"'<>]+")
+# Discord Webhook URLのトークン（/api/webhooks/{id}/{token}）
+_WEBHOOK_TOKEN_PATTERN = re.compile(r"(/webhooks/\d+/)[A-Za-z0-9_-]+")
+
+
+def redact_secrets(text: str) -> str:
+    """URLに含まれるAPIキーとWebhookのトークンを伏せる"""
+    text = _API_KEY_PATTERN.sub(r"\1***", text)
+    return _WEBHOOK_TOKEN_PATTERN.sub(r"\1***", text)
+
+
+class RedactingFormatter(logging.Formatter):
+    """秘密情報を伏せて出力するフォーマッター
+
+    外部ライブラリのログやトレースバックにもURLが含まれるため、
+    個々のログ呼び出しではなく、整形後の文字列全体を対象にする。
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_secrets(super().format(record))
 
 
 def setup_logging(log_level: str = "INFO", log_file: str = "logs/monitor.log") -> None:
@@ -21,7 +44,7 @@ def setup_logging(log_level: str = "INFO", log_file: str = "logs/monitor.log") -
     logger.setLevel(getattr(logging, log_level.upper()))
 
     # フォーマッター
-    formatter = logging.Formatter(
+    formatter = RedactingFormatter(
         "%(asctime)s - %(name)s - %(levelname)s - %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
     )
 
