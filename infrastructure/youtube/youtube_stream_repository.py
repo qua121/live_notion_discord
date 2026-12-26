@@ -141,8 +141,14 @@ class YouTubeStreamRepository(StreamRepository):
         """クォータ超過による403エラーかどうか"""
         if error.resp.status != 403:
             return False
+        # 本文に errors の一覧がないと、error_details は文字列になる
         error_details = getattr(error, "error_details", [])
-        return any(detail.get("reason") == "quotaExceeded" for detail in error_details)
+        if not isinstance(error_details, list):
+            return False
+        return any(
+            isinstance(detail, dict) and detail.get("reason") == "quotaExceeded"
+            for detail in error_details
+        )
 
     def _get_uploads_playlist_id(self, channel_id: str) -> str:
         """
