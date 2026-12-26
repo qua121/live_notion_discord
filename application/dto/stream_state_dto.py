@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 
 
 @dataclass
@@ -10,7 +10,7 @@ class StreamStateDto:
     """配信状態を表すDTO（レイヤー間のデータ転送用）"""
 
     is_live: bool
-    video_id: Optional[str]
+    notified_video_ids: List[str]  # 配信中で、開始を通知済みの動画ID
     last_checked: datetime
     last_notified: Optional[datetime]
 
@@ -18,7 +18,7 @@ class StreamStateDto:
         """辞書形式に変換（JSON保存用）"""
         return {
             "is_live": self.is_live,
-            "video_id": self.video_id,
+            "notified_video_ids": self.notified_video_ids,
             "last_checked": self.last_checked.isoformat(),
             "last_notified": self.last_notified.isoformat() if self.last_notified else None,
         }
@@ -26,9 +26,15 @@ class StreamStateDto:
     @classmethod
     def from_dict(cls, data: dict) -> "StreamStateDto":
         """辞書形式から復元（JSON読み込み用）"""
+        if "notified_video_ids" in data:
+            notified_video_ids = data["notified_video_ids"]
+        else:
+            # 以前の形式: 動画IDを1つだけ保存していた
+            notified_video_ids = [data["video_id"]] if data.get("video_id") else []
+
         return cls(
             is_live=data["is_live"],
-            video_id=data.get("video_id"),
+            notified_video_ids=notified_video_ids,
             last_checked=datetime.fromisoformat(data["last_checked"]),
             last_notified=(
                 datetime.fromisoformat(data["last_notified"]) if data.get("last_notified") else None

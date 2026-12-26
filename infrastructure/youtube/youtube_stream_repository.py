@@ -169,9 +169,9 @@ class YouTubeStreamRepository(StreamRepository):
             # 非標準的なチャンネルIDの場合はエラー
             raise RepositoryError(f"非標準的なチャンネルID形式: {channel_id}")
 
-    def get_current_stream(self, channel: Channel) -> Optional[Stream]:
+    def get_live_streams(self, channel: Channel) -> List[Stream]:
         """
-        チャンネルの現在の配信を取得
+        チャンネルの配信中の動画をすべて取得
 
         コスト最適化版:
         1. playlistItems.list で最新N件の動画IDを取得 (1 unit)
@@ -182,16 +182,19 @@ class YouTubeStreamRepository(StreamRepository):
             video_ids = self._fetch_recent_video_ids(channel)
             if not video_ids:
                 logger.debug(f"動画なし: {channel.name}")
-                return None
+                return []
+
+            streams = []
 
             for video in self._fetch_videos(video_ids, channel):
                 if video["snippet"].get("liveBroadcastContent", "none") == "live":
                     stream = self._to_live_stream(video)
                     logger.debug(f"配信中: {channel.name} - {stream.title}")
-                    return stream
+                    streams.append(stream)
 
-            logger.debug(f"配信なし: {channel.name}")
-            return None
+            if not streams:
+                logger.debug(f"配信なし: {channel.name}")
+            return streams
 
         except (QuotaExceededError, RepositoryError):
             # 分類済みのエラーはそのまま再送出

@@ -4,7 +4,7 @@ Infrastructure層で実装される
 """
 
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import List, Optional
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
 
@@ -26,18 +26,23 @@ class StreamRepository(ABC):
     """配信情報を取得するためのリポジトリインターフェース"""
 
     @abstractmethod
-    def get_current_stream(self, channel: Channel) -> Optional[Stream]:
+    def get_live_streams(self, channel: Channel) -> List[Stream]:
         """
-        チャンネルの現在の配信を取得
+        チャンネルの配信中の動画をすべて取得
 
         Args:
             channel: 取得対象のチャンネル
 
         Returns:
-            配信中の場合はStreamオブジェクト、配信していない場合はNone
+            配信中のStreamのリスト。配信していない場合は空
 
         Raises:
             QuotaExceededError: クォータ超過エラー
             RepositoryError: APIエラーやネットワークエラー
         """
         pass
+
+    def get_current_stream(self, channel: Channel) -> Optional[Stream]:
+        """配信中の動画のうち、最初に見つかった1つを取得（配信していない場合はNone）"""
+        streams = self.get_live_streams(channel)
+        return streams[0] if streams else None
