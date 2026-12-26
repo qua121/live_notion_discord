@@ -87,7 +87,8 @@ cp config/.env.example config/.env
 # config/.env を編集してYouTube API KeyとDiscord Webhook URLを設定
 
 # 3. 監視対象チャンネルを設定
-# config/config.json を編集してチャンネルIDを追加
+cp config/config.json.example config/config.json
+# config/config.json を編集してチャンネルIDとWebhook URLを設定
 
 # 4. 起動
 python main.py
@@ -156,7 +157,19 @@ DISCORD_WEBHOOK_URL=あなたのDiscord Webhook URL
 
 ### 6. 監視対象チャンネルの設定
 
-`config/config.json` を編集:
+```bash
+cp config/config.json.example config/config.json
+```
+
+`config/config.json` を編集し、次の仮の値を置き換えます。
+
+- `UCxxxxxxxxxxxxxxxxxxxxxx`（2か所）: 監視するチャンネルのID
+- `webhooks[].url`: 通知先のDiscord Webhook URL
+
+JSONにはコメントを書けません。`//` で始まる行を加えると起動時にエラーになります。
+各項目の意味は[設定](#設定)、Webhookやチャンネルを増やす書き方は[設定形式のマイグレーション](#設定形式のマイグレーションv120以降)を参照してください。
+
+通知先が1つだけなら、次の短い形でも動きます。通知は `config/.env` の `DISCORD_WEBHOOK_URL` に送られます。
 
 ```json
 {
@@ -218,6 +231,9 @@ https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx
     1. Discord開発者モードを有効化
     2. ロールを右クリック → IDをコピー
     3. `<@&コピーしたID>` の形式で設定
+- **メンションなし**: `""`（空文字列）
+
+`webhooks` の中で `mention` を省略した場合は、メンションなしになります。
 
 ### 通知色のカスタマイズ
 
@@ -315,15 +331,17 @@ v1.2.0から、より便利な**Webhook中心設定形式**をサポートしま
     {
       "name": "サブサーバー",
       "url": "https://discord.com/api/webhooks/222/bbb",
-      "channels": ["UCxxx222..."]  // UCxxx222を重複監視
+      "channels": ["UCxxx222..."]
     }
   ],
   "channels": [
     {"id": "UCxxx111...", "name": "配信者A"},
-    {"id": "UCxxx222...", "name": "配信者B"}  // 2つのWebhookで通知される
+    {"id": "UCxxx222...", "name": "配信者B"}
   ]
 }
 ```
+
+→ UCxxx222は「メインサーバー」と「サブサーバー」の両方に通知（重複監視）
 
 #### パターン4: 新旧形式の混在
 
