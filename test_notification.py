@@ -9,6 +9,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 
 from infrastructure.discord.discord_notification_gateway import DiscordNotificationGateway
+from infrastructure.logging.logger_config import redact_secrets
 from domain.entities.stream import Stream
 from domain.entities.channel import Channel
 from domain.value_objects.channel_id import ChannelId
@@ -61,7 +62,7 @@ def main():
         return 0
 
     except Exception as e:
-        print(f"\n[ERROR] {e}")
+        print(f"\n[ERROR] {redact_secrets(str(e))}")
         print("\n確認事項:")
         print("1. Webhook URLが正しいか")
         print("2. Webhookが削除されていないか")

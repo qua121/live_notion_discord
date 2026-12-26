@@ -21,7 +21,11 @@ class WebhookConfig:
 
     def __post_init__(self):
         if not self.WEBHOOK_PATTERN.match(self.url):
-            raise ValueError(f"不正なWebhook URL形式: {self.url}")
+            # URLにはトークンが含まれるため、入力値はメッセージに出さない
+            raise ValueError(
+                "不正なWebhook URL形式: "
+                "https://discord.com/api/webhooks/{ID}/{トークン} の形で設定してください"
+            )
 
     def __eq__(self, other) -> bool:
         if not isinstance(other, WebhookConfig):
