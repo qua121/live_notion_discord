@@ -110,7 +110,44 @@ class TestGetCurrentStream:
         assert caplog.messages == [
             "配信検出: タイトルv2 (ID: v2) - Privacy: public, MadeForKids: False",
             "配信中: 配信者A - タイトルv2",
+            "配信検出: タイトルv3 (ID: v3) - Privacy: unknown, MadeForKids: False",
+            "配信中: 配信者A - タイトルv3",
         ]
+
+    def test_returns_all_live_videos_without_extra_calls(self, repository, youtube, channel):
+        """配信中の動画をすべて返す。APIの呼び出しは2回（2 units）のまま"""
+        videos = [video("v1", "live"), video("v2", "none"), video("v3", "live")]
+        set_responses(youtube, [PLAYLIST], [{"items": videos}])
+
+        live = repository.get_live_streams(channel)
+
+        assert [stream.video_id for stream in live.streams] == ["v1", "v3"]
+        assert live.unreadable_ids == []
+        assert youtube.playlistItems().list.call_count == 1
+        assert youtube.videos().list.call_count == 1
+
+    def test_skips_only_unreadable_live_video(self, repository, youtube, channel, caplog):
+        """読み取れない動画があっても、ほかの配信は返す"""
+        broken = video("v1", "live")
+        del broken["snippet"]["thumbnails"]["high"]
+        set_responses(youtube, [PLAYLIST], [{"items": [broken, video("v2", "live")]}])
+
+        live = repository.get_live_streams(channel)
+
+        assert [stream.video_id for stream in live.streams] == ["v2"]
+        assert live.unreadable_ids == ["v1"]
+        assert caplog.messages == ["動画の情報を読み取れないため飛ばします (配信者A, ID: v1): 'high'"]
+
+    def test_raises_when_no_live_video_is_readable(self, repository, youtube, channel, caplog):
+        """読み取れる配信が1つもなければ、未配信とはせずエラーにする"""
+        broken = video("v1", "live")
+        del broken["snippet"]["thumbnails"]["high"]
+        set_responses(youtube, [PLAYLIST], [{"items": [broken, video("v2", "none")]}])
+
+        with pytest.raises(RepositoryError, match="^配信情報取得エラー: 'high'$"):
+            repository.get_live_streams(channel)
+
+        assert caplog.messages == ["予期しないエラー (配信者A): 'high'"]
 
     @pytest.mark.parametrize("details", [{}, {"liveStreamingDetails": {}}])
     def test_falls_back_to_published_at(self, repository, youtube, channel, details):

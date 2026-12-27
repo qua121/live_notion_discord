@@ -32,7 +32,7 @@ class TestStreamChangeDetector:
     def test_is_stream_started_前回未配信で今回配信中(self):
         """前回未配信、今回配信中の場合、配信開始と判定"""
         previous_state = StreamStateDto(
-            is_live=False, video_id=None, last_checked=datetime.now(), last_notified=None
+            is_live=False, notified_video_ids=[], last_checked=datetime.now(), last_notified=None
         )
         current_stream = Stream(
             video_id="test123",
@@ -50,7 +50,7 @@ class TestStreamChangeDetector:
         """前回も今回も同じ配信中の場合、配信開始ではない"""
         previous_state = StreamStateDto(
             is_live=True,
-            video_id="test123",
+            notified_video_ids=["test123"],
             last_checked=datetime.now(),
             last_notified=datetime.now(),
         )
@@ -70,7 +70,7 @@ class TestStreamChangeDetector:
         """前回と異なるvideo_idの場合、新しい配信開始と判定"""
         previous_state = StreamStateDto(
             is_live=True,
-            video_id="old123",
+            notified_video_ids=["old123"],
             last_checked=datetime.now(),
             last_notified=datetime.now(),
         )
@@ -89,7 +89,7 @@ class TestStreamChangeDetector:
     def test_is_stream_started_配信なし(self):
         """現在配信していない場合、配信開始ではない"""
         previous_state = StreamStateDto(
-            is_live=False, video_id=None, last_checked=datetime.now(), last_notified=None
+            is_live=False, notified_video_ids=[], last_checked=datetime.now(), last_notified=None
         )
 
         result = self.detector.is_stream_started(previous_state, None)
@@ -100,7 +100,7 @@ class TestStreamChangeDetector:
         """前回配信中で今回未配信の場合、配信終了と判定"""
         previous_state = StreamStateDto(
             is_live=True,
-            video_id="test123",
+            notified_video_ids=["test123"],
             last_checked=datetime.now(),
             last_notified=datetime.now(),
         )
@@ -113,7 +113,7 @@ class TestStreamChangeDetector:
         """前回も今回も配信中の場合、配信終了ではない"""
         previous_state = StreamStateDto(
             is_live=True,
-            video_id="test123",
+            notified_video_ids=["test123"],
             last_checked=datetime.now(),
             last_notified=datetime.now(),
         )

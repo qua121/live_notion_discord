@@ -4,7 +4,8 @@ Infrastructure層で実装される
 """
 
 from abc import ABC, abstractmethod
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import List, Optional
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
 
@@ -22,22 +23,35 @@ class QuotaExceededError(Exception):
         self.wait_seconds = wait_seconds
 
 
+@dataclass(frozen=True)
+class LiveStreams:
+    """チャンネルの配信中の動画"""
+
+    streams: List[Stream]
+    unreadable_ids: List[str] = field(default_factory=list)  # 情報を読み取れなかった動画のID
+
+
 class StreamRepository(ABC):
     """配信情報を取得するためのリポジトリインターフェース"""
 
     @abstractmethod
-    def get_current_stream(self, channel: Channel) -> Optional[Stream]:
+    def get_live_streams(self, channel: Channel) -> LiveStreams:
         """
-        チャンネルの現在の配信を取得
+        チャンネルの配信中の動画をすべて取得
 
         Args:
             channel: 取得対象のチャンネル
 
         Returns:
-            配信中の場合はStreamオブジェクト、配信していない場合はNone
+            配信中の動画。配信していない場合は streams が空
 
         Raises:
             QuotaExceededError: クォータ超過エラー
-            RepositoryError: APIエラーやネットワークエラー
+            RepositoryError: APIエラーやネットワークエラー、読み取れる配信が1つもない場合
         """
         pass
+
+    def get_current_stream(self, channel: Channel) -> Optional[Stream]:
+        """配信中の動画のうち、最初に見つかった1つを取得（配信していない場合はNone）"""
+        streams = self.get_live_streams(channel).streams
+        return streams[0] if streams else None

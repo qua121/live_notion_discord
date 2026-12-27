@@ -12,6 +12,7 @@ from application.services.stream_change_detector import StreamChangeDetector
 from application.use_cases.monitor_streams_use_case import MonitorStreamsUseCase
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
+from domain.repositories.stream_repository import LiveStreams
 from domain.value_objects.channel_id import ChannelId
 from domain.value_objects.stream_status import StreamStatus
 from domain.value_objects.webhook_config import WebhookConfig
@@ -37,12 +38,12 @@ def make_channel(channel_id: str, name: str) -> Channel:
     )
 
 
-def make_stream(video_id: str) -> Stream:
+def make_stream(video_id: str, started_hour: int = 0) -> Stream:
     return Stream(
         video_id=video_id,
         title=f"配信{video_id}",
         thumbnail_url="https://example.com/t.jpg",
-        started_at=datetime(2026, 1, 1),
+        started_at=datetime(2026, 1, 1, started_hour),
         status=StreamStatus.LIVE,
     )
 
@@ -82,15 +83,17 @@ class TestUseCaseStateTransitions:
     @pytest.fixture
     def run(self, state_file, stream_repo, gateway):
         """指定時刻に1周期実行し、保存された状態を返す"""
-        use_case = MonitorStreamsUseCase(
-            stream_repository=stream_repo,
-            notification_gateway=gateway,
-            state_repository=JsonStateRepository(str(state_file)),
-            change_detector=StreamChangeDetector(),
-        )
-
         def _run(hour, current, channels=(make_channel(CHANNEL_A, "A"),)):
-            stream_repo.get_current_stream.side_effect = current
+            # 状態は毎回ファイルから読み直す
+            use_case = MonitorStreamsUseCase(
+                stream_repository=stream_repo,
+                notification_gateway=gateway,
+                state_repository=JsonStateRepository(str(state_file)),
+                change_detector=StreamChangeDetector(),
+            )
+            stream_repo.get_live_streams.side_effect = [
+                LiveStreams(result) if isinstance(result, list) else result for result in current
+            ]
             with patch(f"{USE_CASE_MODULE}.datetime") as mock_datetime:
                 mock_datetime.now.return_value = datetime(2026, 1, 1, hour)
                 use_case.execute(list(channels))
@@ -99,11 +102,11 @@ class TestUseCaseStateTransitions:
         return _run
 
     @staticmethod
-    def state(is_live, video_id, checked, notified):
+    def state(video_ids, checked, notified):
         return {
             CHANNEL_A: {
-                "is_live": is_live,
-                "video_id": video_id,
+                "is_live": bool(video_ids),
+                "notified_video_ids": video_ids,
                 "last_checked": f"2026-01-01T{checked:02d}:00:00",
                 "last_notified": f"2026-01-01T{notified:02d}:00:00" if notified else None,
             }
@@ -111,27 +114,27 @@ class TestUseCaseStateTransitions:
 
     def test_full_lifecycle(self, run, gateway):
         # 初回は未配信として保存
-        assert run(1, [None]) == self.state(False, None, 1, None)
+        assert run(1, [[]]) == self.state([], 1, None)
         # 未配信のままなら保存しない
-        assert run(2, [None]) == self.state(False, None, 1, None)
+        assert run(2, [[]]) == self.state([], 1, None)
         assert gateway.notify_stream_start.call_count == 0
         # 配信開始
-        assert run(3, [make_stream("v1")]) == self.state(True, "v1", 3, 3)
+        assert run(3, [[make_stream("v1")]]) == self.state(["v1"], 3, 3)
         assert gateway.notify_stream_start.call_count == 1
         # 配信継続: 確認時刻だけ更新
-        assert run(4, [make_stream("v1")]) == self.state(True, "v1", 4, 3)
+        assert run(4, [[make_stream("v1")]]) == self.state(["v1"], 4, 3)
         assert gateway.notify_stream_start.call_count == 1
         # 別の配信に切り替わったら再通知
-        assert run(5, [make_stream("v2")]) == self.state(True, "v2", 5, 5)
+        assert run(5, [[make_stream("v2")]]) == self.state(["v2"], 5, 5)
         assert gateway.notify_stream_start.call_count == 2
         # 配信終了: 通知なし、最終通知時刻は残す
-        assert run(6, [None]) == self.state(False, None, 6, 5)
+        assert run(6, [[]]) == self.state([], 6, 5)
         assert gateway.notify_stream_start.call_count == 2
 
     def test_notification_failure_keeps_state_for_retry(self, run, gateway, caplog):
         gateway.notify_stream_start.side_effect = RuntimeError("NG")
         with caplog.at_level(logging.INFO, logger=USE_CASE_MODULE):
-            assert run(1, [make_stream("v1")]) is None
+            assert run(1, [[make_stream("v1")]]) is None
         assert caplog.messages == [
             "監視開始: 1チャンネル",
             "配信開始を検知: A - 配信v1",
@@ -139,19 +142,102 @@ class TestUseCaseStateTransitions:
         ]
 
         gateway.notify_stream_start.side_effect = None
-        assert run(2, [make_stream("v1")]) == self.state(True, "v1", 2, 2)
+        assert run(2, [[make_stream("v1")]]) == self.state(["v1"], 2, 2)
 
     def test_error_in_one_channel_does_not_stop_others(self, run, stream_repo, caplog):
         channels = [make_channel(CHANNEL_B, "B"), make_channel(CHANNEL_A, "A")]
-        result = run(1, [RuntimeError("NG"), None], channels)
-        assert result == self.state(False, None, 1, None)
+        result = run(1, [RuntimeError("NG"), []], channels)
+        assert result == self.state([], 1, None)
         assert caplog.messages == ["チャンネル B の監視中にエラー: NG"]
 
     def test_quota_error_stops_remaining_channels(self, run, stream_repo):
         channels = [make_channel(CHANNEL_B, "B"), make_channel(CHANNEL_A, "A")]
         with pytest.raises(QuotaExceededError):
-            run(1, [make_quota_error(10), None], channels)
-        assert stream_repo.get_current_stream.call_count == 1
+            run(1, [make_quota_error(10), []], channels)
+        assert stream_repo.get_live_streams.call_count == 1
+
+    @staticmethod
+    def notified(gateway):
+        """通知した動画IDを、送った順に返す"""
+        return [c.args[1].video_id for c in gateway.notify_stream_start.call_args_list]
+
+    def test_overlapping_streams_are_notified_once(self, run, gateway):
+        """重なった配信の片方が終わっても、続いている配信を再び通知しない"""
+        v1, v2 = make_stream("v1", 1), make_stream("v2", 2)
+
+        run(1, [[v1]])
+        assert run(2, [[v2, v1]]) == self.state(["v1", "v2"], 2, 2)
+        run(3, [[v2, v1]])
+        # 終わった配信は一覧から外す
+        assert run(4, [[v1]]) == self.state(["v1"], 4, 2)
+        assert run(5, [[]]) == self.state([], 5, 2)
+        assert self.notified(gateway) == ["v1", "v2"]
+
+    def test_simultaneous_starts_are_notified_in_start_order(self, run, gateway):
+        streams = [make_stream("v2", 2), make_stream("v3", 3), make_stream("v1", 1)]
+
+        assert run(4, [streams]) == self.state(["v1", "v2", "v3"], 4, 4)
+        assert self.notified(gateway) == ["v1", "v2", "v3"]
+
+    def test_only_failed_notification_is_retried(self, run, gateway):
+        """同時に始まった配信の片方だけ通知に失敗したら、次回はその配信だけ通知する"""
+        streams = [make_stream("v2", 2), make_stream("v1", 1)]
+        gateway.notify_stream_start.side_effect = [RuntimeError("NG"), None]
+        assert run(3, [streams]) == self.state(["v2"], 3, 3)
+
+        gateway.notify_stream_start.side_effect = None
+        assert run(4, [streams]) == self.state(["v1", "v2"], 4, 4)
+        assert self.notified(gateway) == ["v1", "v2", "v1"]
+
+    def test_failed_check_keeps_notified_ids(self, run, gateway, state_file):
+        """取得に失敗した回は状態を変えず、回復後に再び通知しない"""
+        streams = [make_stream("v2", 2), make_stream("v1", 1)]
+        saved = run(3, [streams])
+
+        assert run(4, [RuntimeError("NG")]) == saved
+        with pytest.raises(QuotaExceededError):
+            run(5, [make_quota_error(10)])
+        assert json.loads(state_file.read_text("utf-8")) == saved
+
+        run(6, [streams])
+        assert self.notified(gateway) == ["v1", "v2"]
+
+    def test_unreadable_stream_keeps_notified_id(self, run, gateway):
+        """通知済みの配信が一時的に読み取れなくても、回復後に再び通知しない"""
+        v1, v2, v3 = make_stream("v1", 1), make_stream("v2", 2), make_stream("v3", 3)
+        run(1, [[v1]])
+
+        # v3 は未通知なので、読み取れるようになってから通知する
+        unreadable = LiveStreams([v2], unreadable_ids=["v1", "v3"])
+        assert run(2, [unreadable]) == self.state(["v2", "v1"], 2, 2)
+
+        assert run(3, [[v3, v2, v1]]) == self.state(["v1", "v2", "v3"], 3, 3)
+        assert self.notified(gateway) == ["v1", "v2", "v3"]
+
+    def test_old_state_file_does_not_notify_again(self, state_file, run, gateway):
+        """IDが1つだけの以前の形式を読み、同じ配信を再び通知しない"""
+        old = {
+            "is_live": True,
+            "video_id": "v1",
+            "last_checked": "2026-01-01T01:00:00",
+            "last_notified": "2026-01-01T01:00:00",
+        }
+        state_file.write_text(json.dumps({CHANNEL_A: old}), "utf-8")
+
+        assert run(2, [[make_stream("v1")]]) == self.state(["v1"], 2, 1)
+        assert self.notified(gateway) == []
+
+    def test_old_offline_state_file(self, state_file, run, gateway):
+        old = {
+            "is_live": False,
+            "video_id": None,
+            "last_checked": "2026-01-01T01:00:00",
+            "last_notified": None,
+        }
+        state_file.write_text(json.dumps({CHANNEL_A: old}), "utf-8")
+
+        assert run(2, [[make_stream("v1")]]) == self.state(["v1"], 2, 2)
+        assert self.notified(gateway) == ["v1"]
 
 
 class TestControllerLoop:

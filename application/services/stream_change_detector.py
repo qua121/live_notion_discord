@@ -3,7 +3,7 @@
 ビジネスロジック:
 - 前回未配信 & 今回配信中 → 配信開始
 - 前回配信中 & 今回未配信 → 配信終了
-- video_idの変化 → 新しい配信開始
+- 配信中だが未通知のvideo_id → 新しい配信開始
 """
 
 from typing import Optional
@@ -39,11 +39,8 @@ class StreamChangeDetector:
         if not previous_state.is_live:
             return True
 
-        # 前回と異なるvideo_id → 新しい配信開始
-        if previous_state.video_id != current_stream.video_id:
-            return True
-
-        return False
+        # まだ通知していないvideo_id → 新しい配信開始
+        return current_stream.video_id not in previous_state.notified_video_ids
 
     def is_stream_ended(
         self, previous_state: Optional[StreamStateDto], current_stream: Optional[Stream]
