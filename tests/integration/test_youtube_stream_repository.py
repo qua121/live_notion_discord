@@ -15,11 +15,15 @@ from dotenv import load_dotenv
 
 from domain.entities.channel import Channel
 from domain.value_objects.channel_id import ChannelId
+from domain.value_objects.webhook_config import WebhookConfig
 from infrastructure.youtube.youtube_stream_repository import YouTubeStreamRepository
 
 
 # 統合テストマーカー
 pytestmark = pytest.mark.integration
+
+# 通知は送らないため、Webhookはダミー
+WEBHOOKS = [WebhookConfig(url="https://discord.com/api/webhooks/1/dummy", mention="@test")]
 
 
 @pytest.fixture(scope="module")
@@ -52,7 +56,7 @@ def test_channel():
 
     channel_name = os.getenv("TEST_CHANNEL_NAME", "Test Channel")
 
-    return Channel(id=ChannelId(channel_id), name=channel_name, mention="@test")
+    return Channel(id=ChannelId(channel_id), name=channel_name, webhooks=WEBHOOKS)
 
 
 class TestYouTubeStreamRepository:
@@ -95,7 +99,7 @@ class TestYouTubeStreamRepository:
         channel_id_2 = os.getenv("TEST_CHANNEL_ID_2")
         if channel_id_2:
             channel_name_2 = os.getenv("TEST_CHANNEL_NAME_2", "Test Channel 2")
-            channels.append(Channel(ChannelId(channel_id_2), channel_name_2, "@test"))
+            channels.append(Channel(ChannelId(channel_id_2), channel_name_2, WEBHOOKS))
 
         results = []
         for channel in channels:
@@ -110,7 +114,7 @@ class TestYouTubeStreamRepository:
         """存在しないチャンネルIDでのエラーハンドリング"""
         from infrastructure.youtube.youtube_stream_repository import RepositoryError
 
-        fake_channel = Channel(ChannelId("UC0000000000000000000000"), "Fake Channel", "@test")
+        fake_channel = Channel(ChannelId("UC0000000000000000000000"), "Fake Channel", WEBHOOKS)
 
         # リトライ後にエラーが発生すること
         with pytest.raises(RepositoryError):
