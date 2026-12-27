@@ -37,7 +37,9 @@ def main():
 
         # 3. Infrastructure層のインスタンス生成（具象実装）
         stream_repository = YouTubeStreamRepository(settings.youtube_api_key)
-        notification_gateway = DiscordNotificationGateway(color=settings.notification_color)
+        notification_gateway = DiscordNotificationGateway(
+            color=settings.notification_color, show_thumbnail=settings.show_thumbnail
+        )
         state_repository = JsonStateRepository("data/state.json")
 
         # 4. Application層のサービス生成

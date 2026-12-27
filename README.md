@@ -4,11 +4,14 @@
 [![Python Version](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![Code Style: Black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![Architecture: Clean](https://img.shields.io/badge/architecture-clean-green.svg)](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html)
-[![API Cost](https://img.shields.io/badge/API%20cost-98%25%20reduced-brightgreen.svg)](https://developers.google.com/youtube/v3/getting-started#quota)
 
 YouTube配信の開始を自動検知してDiscordに通知するPythonアプリケーションです。
-**YouTube API使用量を98%削減**した超低コスト設計で、1分間隔の高頻度チェックが可能。
+YouTube APIの消費は、1チャンネルの1回のチェックで2 unitsです。初期設定の5分間隔なら、無料枠で17チャンネルまで監視できます。
 クリーンアーキテクチャに準拠した保守性の高い設計で、VTuberや配信者のファンコミュニティに最適です。
+
+> **⚠️ 以前の版から更新する方へ**: `check_interval` の設定が効くようになりました。
+> これまでは値に関係なく5分間隔でした。`config/config.json` が `60` のままだと、更新後は1分間隔になり、APIの消費が5倍になります。
+> 今までと同じ動きにするには、`300` に変えてください。60未満の値は起動時にエラーになります。
 
 ---
 
@@ -41,8 +44,8 @@ YouTube配信の開始を自動検知してDiscordに通知するPythonアプリ
 - ✅ **テストコード完備**: ユニットテスト + 統合テストで品質を保証
 
 ### API最適化（v1.1.0）
-- 🚀 **超低コストAPI設計**: わずか2 units/回のクォータ消費（一般的な方式の1/50）
-- 🚀 **高頻度チェック対応**: 1分間隔の監視でも1日2,880 units（無料枠10,000の30%未満）
+- 🚀 **低コストAPI設計**: 1チャンネルの1回のチェックで2 units（`search.list` を使う方式は100 units）
+- 🚀 **チェック間隔を選べる**: 60秒以上で設定可能（[間隔ごとの消費量](#間隔ごとの消費量)）
 - 🚀 **事前作成配信枠対応**: 週初めに複数配信枠を作成するケースにも対応
 - 🚀 **自動リトライ機能**: 一時的なネットワークエラーに自動対応（指数バックオフ）
 
@@ -63,7 +66,7 @@ $ python main.py
 2026-01-21 20:00:00 - __main__ - INFO - ============================================================
 2026-01-21 20:00:00 - __main__ - INFO - YouTube配信監視システム起動
 2026-01-21 20:00:00 - __main__ - INFO - 監視チャンネル数: 2
-2026-01-21 20:00:00 - __main__ - INFO - チェック間隔: 60秒
+2026-01-21 20:00:00 - __main__ - INFO - チェック間隔: 300秒
 2026-01-21 20:00:00 - __main__ - INFO - ============================================================
 2026-01-21 20:00:00 - __main__ - INFO -   - 配信者A (UCxxxxxxxxxxxxxxxxxxxxxx)
 2026-01-21 20:00:00 - __main__ - INFO -   - 配信者B (UCyyyyyyyyyyyyyyyyyyyyyy)
@@ -173,7 +176,7 @@ JSONにはコメントを書けません。`//` で始まる行を加えると�
 
 ```json
 {
-  "check_interval": 60,
+  "check_interval": 300,
   "channels": [
     {
       "id": "UCxxxxxxxxxxxxxxxxxxxxxx",
@@ -183,8 +186,7 @@ JSONにはコメントを書けません。`//` で始まる行を加えると�
   ],
   "notification": {
     "show_thumbnail": true,
-    "color": 16711680,
-    "include_end_notification": false
+    "color": 16711680
   },
   "log_level": "INFO"
 }
@@ -214,13 +216,15 @@ https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx
 
 | 項目 | 型 | 説明 | デフォルト |
 |------|------|------|------------|
-| `check_interval` | number | チェック間隔（秒） | 60 |
+| `check_interval` | number | チェック間隔（秒、60以上の整数） | 300 |
 | `channels[].id` | string | YouTubeチャンネルID（UC始まり24文字） | - |
 | `channels[].name` | string | 表示名（任意） | チャンネルID |
 | `channels[].mention` | string | Discordメンション（`@everyone`, `@here`, `<@&ロールID>`） | `@everyone` |
 | `notification.color` | number | 埋め込みの色（10進数） | 16711680（赤） |
 | `notification.show_thumbnail` | boolean | サムネイル表示 | true |
 | `log_level` | string | ログレベル（DEBUG/INFO/WARNING/ERROR） | INFO |
+
+1日を割り切れる間隔（60、300、600、3600など）では、日本時間の0時から数えた区切りの時刻にチェックします。300なら毎時0分、5分、10分です。割り切れない間隔（420など）では、チェックが終わってからその秒数だけ待ちます。
 
 `channels[].mention` は、環境変数 `DISCORD_WEBHOOK_URL` のWebhookに送るときのメンションです。
 上位の `webhooks` がない設定では、`channels[].webhooks` と `mention` を省略したチャンネルも `DISCORD_WEBHOOK_URL` に `@everyone` 付きで通知します。
@@ -447,30 +451,37 @@ sudo systemctl status youtube-monitor
 
 ## API最適化について（v1.1.0の新機能）
 
-### 超低コストAPI設計の仕組み
+### 低コストAPI設計の仕組み
 
 本アプリケーションは**YouTube Data API v3を効率的に使用する独自実装**を採用しています。
 
 #### 一般的な実装方式（多くのボットが使用）
 ```
 search.list(eventType='live')
-→ 1回のチェックで100 units消費
-→ 1分間隔 × 24時間 = 144,000 units/日（無料枠10,000を大幅超過）
+→ 1チャンネルの1回のチェックで100 units消費
+→ 5分間隔 × 24時間 = 28,800 units/日（無料枠10,000を超過）
 ```
 
 #### 本アプリの効率的実装
 ```
 1. playlistItems.list（アップロード済み動画の最新20件取得）→ 1 unit
 2. videos.list（一括取得してlive判定）→ 1 unit
-→ 1回のチェックで2 units消費
-→ 1分間隔 × 24時間 = 2,880 units/日（無料枠の30%未満）
+→ 1チャンネルの1回のチェックで2 units消費
+→ 5分間隔 × 24時間 = 576 units/日
 ```
 
-**比較**: 一般的な実装と比べて **1/50のコスト**（98%の効率化）
+#### 間隔ごとの消費量
+
+| `check_interval` | 1チャンネルの1日の消費 | 無料枠（10,000 units/日）で監視できる数 |
+|------|------|------|
+| 60（1分） | 2,880 units | 3チャンネル |
+| 120（2分） | 1,440 units | 6チャンネル |
+| 300（5分、デフォルト） | 576 units | 17チャンネル |
+| 600（10分） | 288 units | 34チャンネル |
+
+失敗時の再試行の分は含みません。無料枠を超える見込みの設定では、起動時に警告をログに出します。
 
 #### この設計のメリット
-- ✅ **1分間隔でも余裕**: 無料枠内で高頻度チェック可能
-- ✅ **複数チャンネル対応**: 3チャンネルまで1分間隔で監視可能
 - ✅ **事前配信枠に対応**: 週初めに7個の配信枠を作成しても検知可能
 - ✅ **より正確な開始時刻**: liveStreamingDetails.actualStartTimeを使用
 - ✅ **リトライ機能**: ネットワークエラー時の自動再試行（指数バックオフ）
@@ -559,12 +570,11 @@ live-stream-discord-bot/
 
 **詳細**:
 - 無料枠: 1日10,000クォータ
-- 本アプリは**1回のチェックで2クォータのみ消費**（最適化済み）
-- 1分間隔で24時間監視: 1,440回 × 2 = 2,880クォータ（無料枠の30%未満）
-- デフォルト設定（1分間隔）なら余裕で運用可能
+- 本アプリの消費は、1チャンネルの1回のチェックで2クォータ
+- 1日の消費 = チャンネル数 × 2 × 86,400 ÷ `check_interval`（[間隔ごとの消費量](#間隔ごとの消費量)）
 
-**解決策**（万が一超過した場合）:
-1. 監視チャンネル数を確認（3チャンネル以下を推奨）
+**解決策**:
+1. `check_interval` を長くするか、監視チャンネルを減らす
 2. Google Cloud Consoleでクォータ使用状況を確認
 3. 他のアプリケーションと同じAPIキーを共有していないか確認
 
@@ -614,13 +624,12 @@ live-stream-discord-bot/
 
 ### Q4: 配信終了通知にも対応していますか？
 
-現在の実装では配信開始通知のみですが、`StreamChangeDetector` の `is_stream_ended` メソッドを活用することで実装可能です。
+現在の実装では配信開始通知のみです。以前の設定例にあった `include_end_notification` を `true` にしても通知は送られず、起動時に警告が出ます。`StreamChangeDetector` の `is_stream_ended` メソッドを活用することで実装可能です。
 
 ### Q5: API制限を気にせず使えますか？
 
-はい、**ほぼ気にせず使えます**。
-本アプリは超低コスト設計で、1分間隔でも1日2,880クォータ（無料枠10,000の30%未満）です。
-3チャンネルまでなら余裕で24時間監視可能です。
+デフォルトの5分間隔なら、17チャンネルまで無料枠（1日10,000クォータ）に収まります。
+間隔を短くすると監視できる数は減ります。1分間隔では3チャンネルまでです（[間隔ごとの消費量](#間隔ごとの消費量)）。
 
 ### Q6: Windowsで動作しますか？
 

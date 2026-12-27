@@ -247,11 +247,13 @@ class TestControllerLoop:
     def run_loop(self, caplog):
         """ユースケースが指定の結果を返す1周期を実行し、(待機引数, ログ)を返す"""
 
-        def _run_loop(result, now=datetime(2026, 1, 29, 14, 23, 45)):
+        def _run_loop(
+            result, now=datetime(2026, 1, 29, 14, 23, 45), interval=300, channel_count=1
+        ):
             controller = MonitorController(
                 use_case=Mock(execute=Mock(side_effect=[result])),
-                channels=[make_channel(CHANNEL_A, "A")],
-                check_interval=120,
+                channels=[make_channel(CHANNEL_A, "A")] * channel_count,
+                check_interval=interval,
             )
             sleeps = []
 
@@ -280,7 +282,7 @@ class TestControllerLoop:
             "=" * 60,
             "YouTube配信監視システム起動",
             "監視チャンネル数: 1",
-            "チェック間隔: 120秒 (5分)",
+            "チェック間隔: 300秒",
             "=" * 60,
             f"  - A ({CHANNEL_A}) - Webhook数: 1",
             "=" * 60,
@@ -301,6 +303,24 @@ class TestControllerLoop:
         # 待機が1秒で終わるケースは2周目に入り、モックが尽きてエラー経路で止まる
         _, messages = run_loop(None, now)
         assert f"次回チェックまで {expected}" in messages
+
+    @pytest.mark.parametrize(
+        "interval, channel_count, units",
+        [(60, 3, None), (60, 4, 11520), (300, 17, None), (300, 18, 10368)],
+    )
+    def test_warns_when_daily_quota_may_be_exceeded(
+        self, run_loop, interval, channel_count, units
+    ):
+        _, messages = run_loop(None, interval=interval, channel_count=channel_count)
+        warnings = [message for message in messages if "無料枠" in message]
+        assert warnings == (
+            [
+                f"この設定ではYouTube APIを1日に約{units:,} units使い、無料枠の10,000 unitsを"
+                "超える見込みです。check_interval を長くするか、チャンネルを減らしてください"
+            ]
+            if units
+            else []
+        )
 
     def test_quota_exceeded_waits_until_reset(self, run_loop):
         sleeps, messages = run_loop(make_quota_error(7384))

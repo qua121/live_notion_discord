@@ -14,6 +14,9 @@ from domain.value_objects.webhook_config import WebhookConfig
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_CHECK_INTERVAL = 300  # 秒
+MIN_CHECK_INTERVAL = 60  # 秒
+
 
 @dataclass
 class _ChannelDefinition:
@@ -33,6 +36,7 @@ class Settings:
     check_interval: int
     channels: List[Channel]
     notification_color: int
+    show_thumbnail: bool
     log_level: str
 
     @classmethod
@@ -79,14 +83,36 @@ class Settings:
         if not channels:
             raise ValueError("監視対象チャンネルが設定されていません")
 
+        notification = config_data.get("notification", {})
+        if notification.get("include_end_notification"):
+            logger.warning("include_end_notification は未対応のため、配信終了の通知は送られません")
+
         return cls(
             youtube_api_key=youtube_api_key,
             discord_webhook_url=discord_webhook_url,
-            check_interval=config_data.get("check_interval", 60),
+            check_interval=cls._parse_check_interval(config_data),
             channels=channels,
-            notification_color=config_data.get("notification", {}).get("color", 16711680),
+            notification_color=notification.get("color", 16711680),
+            show_thumbnail=notification.get("show_thumbnail", True),
             log_level=config_data.get("log_level", "INFO"),
         )
+
+    @staticmethod
+    def _parse_check_interval(config_data: Dict[str, Any]) -> int:
+        """
+        チェック間隔（秒）を取り出す
+
+        Raises:
+            ValueError: 整数でない、または最小値より短い場合
+        """
+        value = config_data.get("check_interval", DEFAULT_CHECK_INTERVAL)
+        # boolはintの一種なので除く
+        if not isinstance(value, int) or isinstance(value, bool) or value < MIN_CHECK_INTERVAL:
+            raise ValueError(
+                f"check_interval は {MIN_CHECK_INTERVAL} 以上の整数（秒）で"
+                f"設定してください: {value!r}"
+            )
+        return value
 
     @staticmethod
     def _parse_webhooks(
