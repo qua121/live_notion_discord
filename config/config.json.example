@@ -16,8 +16,7 @@
   ],
   "notification": {
     "show_thumbnail": true,
-    "color": 16711680,
-    "include_end_notification": false
+    "color": 16711680
   },
   "log_level": "INFO"
 }

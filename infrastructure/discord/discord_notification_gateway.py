@@ -24,12 +24,14 @@ class NotificationError(Exception):
 class DiscordNotificationGateway(NotificationGateway):
     """Discord Webhookを使用した通知送信の実装"""
 
-    def __init__(self, color: int = 16711680):
+    def __init__(self, color: int = 16711680, show_thumbnail: bool = True):
         """
         Args:
             color: 埋め込みの色（デフォルト: 赤）
+            show_thumbnail: サムネイル画像を付けるか
         """
         self._color = color
+        self._show_thumbnail = show_thumbnail
 
     def notify_stream_start(self, channel: Channel, stream: Stream) -> None:
         """
@@ -95,12 +97,14 @@ class DiscordNotificationGateway(NotificationGateway):
 
     def _create_embed(self, channel: Channel, stream: Stream) -> dict:
         """埋め込み（Embed）を作成"""
-        return {
+        embed: Dict[str, Any] = {
             "title": f"🔴 {channel.name} が配信を開始しました!",
             "description": stream.title,
             "url": f"https://www.youtube.com/watch?v={stream.video_id}",
             "color": self._color,
-            "image": {"url": stream.thumbnail_url},
             "timestamp": datetime.utcnow().isoformat(),
             "footer": {"text": "YouTube Live"},
         }
+        if self._show_thumbnail:
+            embed["image"] = {"url": stream.thumbnail_url}
+        return embed

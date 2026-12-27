@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 
 JST = pytz.timezone("Asia/Tokyo")
 
+SECONDS_PER_DAY = 24 * 60 * 60
+UNITS_PER_CHECK = 2  # 1チャンネルを1回チェックするときのYouTube APIの消費量
+DAILY_QUOTA_UNITS = 10000  # YouTube APIの1日の無料枠
+
 
 class MonitorController:
     """監視を制御するCLIコントローラー"""
@@ -65,7 +69,8 @@ class MonitorController:
         logger.info("=" * 60)
         logger.info("YouTube配信監視システム起動")
         logger.info(f"監視チャンネル数: {len(self._channels)}")
-        logger.info(f"チェック間隔: {self._check_interval}秒 (5分)")
+        logger.info(f"チェック間隔: {self._check_interval}秒")
+        self._warn_if_quota_may_be_exceeded()
         logger.info("=" * 60)
 
         for channel in self._channels:
@@ -75,8 +80,19 @@ class MonitorController:
         logger.info("=" * 60)
         logger.info("監視開始（Ctrl+Cで終了）")
 
+    def _warn_if_quota_may_be_exceeded(self) -> None:
+        """1日の消費量の見込みが無料枠を超えるなら警告"""
+        checks_per_day = SECONDS_PER_DAY / self._check_interval
+        units = len(self._channels) * UNITS_PER_CHECK * checks_per_day
+        if units > DAILY_QUOTA_UNITS:
+            logger.warning(
+                f"この設定ではYouTube APIを1日に約{units:,.0f} units使い、"
+                f"無料枠の{DAILY_QUOTA_UNITS:,} unitsを超える見込みです。"
+                "check_interval を長くするか、チャンネルを減らしてください"
+            )
+
     def _run_cycle(self) -> None:
-        """全チャンネルを1回チェックし、次の5分の倍数まで待機"""
+        """全チャンネルを1回チェックし、次のチェック時刻まで待機"""
         logger.info(f"チェック実行: {datetime.now(JST).strftime('%Y-%m-%d %H:%M:%S JST')}")
 
         self._use_case.execute(self._channels)
@@ -84,8 +100,8 @@ class MonitorController:
         if not self._running:
             return
 
-        wait_seconds = self._calculate_wait_until_next_5min()
-        next_time = self._next_5min(datetime.now(JST))
+        wait_seconds = self._calculate_wait_until_next_check()
+        next_time = datetime.now(JST) + timedelta(seconds=wait_seconds)
         logger.info(
             f"次回チェックまで {wait_seconds}秒 待機 "
             f"(次回: {next_time.strftime('%H:%M:%S')} JST)"
@@ -137,25 +153,23 @@ class MonitorController:
             if show_progress and remaining > 0 and remaining % 600 == 0:
                 logger.info(f"残り待機時間: {self._format_duration(remaining)}")
 
-    def _calculate_wait_until_next_5min(self) -> int:
+    def _calculate_wait_until_next_check(self) -> int:
         """
-        次の5の倍数の分（JST基準）まで何秒待つかを計算
+        次のチェックまで何秒待つかを計算
 
-        例:
+        間隔が1日を割り切れる場合は、0時（JST）から数えた区切りの時刻に合わせる。
+        割り切れない場合は、チェックの終了から間隔の秒数だけ待つ。
+
+        例（間隔が300秒の場合）:
         - 現在時刻が14:23:45の場合 -> 14:25:00まで = 75秒
         - 現在時刻が14:25:00の場合 -> 14:30:00まで = 300秒
-        - 現在時刻が14:28:30の場合 -> 14:30:00まで = 90秒
-
-        Returns:
-            次の5分の倍数まで何秒待つか
         """
-        now = datetime.now(JST).replace(microsecond=0)
-        return int((self._next_5min(now) - now).total_seconds())
+        if SECONDS_PER_DAY % self._check_interval != 0:
+            return self._check_interval
 
-    @staticmethod
-    def _next_5min(now: datetime) -> datetime:
-        """nowより後で最初の、分が5の倍数になる時刻"""
-        return now.replace(second=0, microsecond=0) + timedelta(minutes=5 - now.minute % 5)
+        now = datetime.now(JST)
+        seconds_since_midnight = now.hour * 3600 + now.minute * 60 + now.second
+        return self._check_interval - seconds_since_midnight % self._check_interval
 
     def _handle_shutdown(self, signum, frame):
         """シャットダウンハンドラー"""
