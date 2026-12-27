@@ -404,7 +404,7 @@ python main.py
 ### ログの確認
 
 - **コンソール**: INFO レベル以上のログを表示
-- **ファイル**: `logs/monitor.log` に DEBUG レベル以上のログを記録
+- **ファイル**: `logs/monitor.log` に INFO レベル以上のログを記録
 
 ログファイルは10MBごとにローテーションされ、最大5世代まで保存されます。
 
@@ -417,7 +417,7 @@ YouTube APIキーとDiscord Webhookのトークンは、ログでは `***` に�
 1. タスクスケジューラを起動
 2. **基本タスクの作成**
 3. トリガー: **システム起動時**
-4. 操作: `python C:\path\to\live-stream-discord-bot\main.py`
+4. 操作: プログラムは `python`、引数は `main.py`、**開始（オプション）** は `C:\path\to\live-stream-discord-bot`（指定しないと設定ファイルが見つからず、起動できません）
 
 #### Linux/Mac: systemd
 
@@ -581,7 +581,7 @@ live-stream-discord-bot/
 ### Discord通知が届かない
 
 **原因1**: Webhook URLが間違っている
-- `config/.env` のURLを再確認
+- `config/config.json`（`webhooks` や各チャンネルの設定）と `config/.env` のURLを再確認
 
 **原因2**: Webhookが削除された
 - Discordサーバー設定でWebhookが存在するか確認
@@ -620,7 +620,6 @@ live-stream-discord-bot/
 ### Q3: 複数のDiscordサーバーに通知できますか？
 
 `config/config.json` の各チャンネル設定で異なるWebhook URLを指定することで可能です。
-（現在の実装では全チャンネル共通のWebhook URLですが、拡張可能です）
 
 ### Q4: 配信終了通知にも対応していますか？
 
@@ -705,8 +704,9 @@ tree -I "__pycache__|*.pyc|venv|env"
 プルリクエストを送る前に、以下を確認してください:
 
 1. テストが全て通ること（`pytest`）
-2. コードフォーマットが適用されていること（`black .`）
-3. 型チェックが通ること（`mypy .`）
+2. `flake8 . --select=E9,F63,F7,F82` でエラーが出ないこと
+
+`black` と `mypy` は既存のコードにも指摘が残っているため、必須ではありません。
 
 詳細は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
 
