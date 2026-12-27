@@ -1,0 +1,49 @@
+# 引き継ぎメモ(Claude 向け)
+
+YouTube の配信開始を調べ、Discord の Webhook に通知する常駐プログラム。名前に notion とあるが、Notion とは連携していない。開発者は1人(くあ)で、返答や文書は日本語。使い方と設計は README.md にある。ここには、ほかの文書だけでは分からないことを書く。
+
+## 始める前に
+進み具合はこの文書に書かない。GitHub の開いている PR と issue が最新の状態。先に PR を見る。
+
+- issue の行番号は、書いた時点のコミットのもの。今のコードとはずれていることがある。
+
+## 動かし方
+Python 3.10 以上。
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest                          # キーは不要。統合テスト6件は API キーがないとスキップされる
+flake8 . --select=E9,F63,F7,F82           # CI で必ず通す検査
+python main.py                            # 実際に通知が送られる。config/.env と config/config.json が必要
+```
+
+- 設定は `config/config.json.example` をコピーして作る。JSON なのでコメントは書けない。
+- `test_notification.py` は自動テストではない。実行すると、設定した Webhook に `@everyone` 付きの通知を実際に送る。確認のために実行しない。
+- `tests/integration/test_youtube_stream_repository_mocked.py` は、統合テストと同じ内容をモックの API で動かす。`Channel` などの引数を変えたら、ここで気づける。
+- CI は main への push と PR で動く。Windows、macOS、Linux と Python 3.10〜3.12 の組み合わせ。
+
+## 処理の流れ
+`main.py` が部品を組み立てる → `MonitorController` が `check_interval` 秒(既定は300)ごとに呼ぶ → `MonitorStreamsUseCase` が YouTube を調べる → `StreamChangeDetector` が未通知の配信かを判定 → Discord に通知し、`data/state.json` に保存する。
+
+- `data/state.json` には、チャンネルごとに通知済みの動画 ID の一覧を保存する。API エラーの回は状態を変えない。変えると、続いている配信を再び通知してしまう。
+- API の消費は、1チャンネルの1回のチェックで 2 units。無料枠は1日 10,000 units。呼び出しを増やすときは、`monitor_controller.py` の `UNITS_PER_CHECK` と README の表も直す。
+- 上位の `webhooks` がある設定で通知先のないチャンネルは、起動時のエラーにする。書き忘れで意図しない `@everyone` を送らないため。
+
+設定には新旧の形式がある。上位の `webhooks` に書くのが新しい形式で、`channels[].mention` などの古い形式も読めるようにしてある。経緯は WEBHOOK_CENTRIC_IMPLEMENTATION.md。
+
+## 次にすることの案
+開いている issue を先に見る。issue になっていないものは次のとおり。
+
+- 配信終了の通知は未対応。加えるなら新しい機能なので、先にくあに確かめる
+- バージョンの表記が、`pyproject.toml` と CHANGELOG は 1.0.0、README は v1.2.0 で合っていない。リリースするときにくあに確かめる
+- 設定の読み込み中に出る警告は、ログの設定より先に出るため `logs/monitor.log` に残らない
+
+## 守ること
+- 依存の向きは外側から domain へ。use case は抽象(`domain/repositories/`)だけを知る。
+- テストで実際の YouTube と Discord に通信しない。
+- 公開リポジトリなので、API キー、Webhook の URL、メールアドレス、パソコンのユーザー名を含むパスを、コード、コミット、issue、PR に書かない。ログや設定ファイルも貼らない。コミットの作者は GitHub の noreply アドレスにする。
+- 追加の費用はかけない。くあのパソコンやアカウントを使うときは、先に聞く。
+- 小さな修正は、マージまで Claude の判断で進めてよい。リリース、公開設定の変更、削除、後戻りできない変更や大きな仕様変更は、先にくあに確かめる。
+
+## まだ確かめていないこと
+実際の YouTube と Discord を使った動作。くあがこのプログラムを今も動かしているか、どこで動かしているか。
