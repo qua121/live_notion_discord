@@ -12,6 +12,7 @@ from application.services.stream_change_detector import StreamChangeDetector
 from application.use_cases.monitor_streams_use_case import MonitorStreamsUseCase
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
+from domain.repositories.stream_repository import LiveStreams
 from domain.value_objects.channel_id import ChannelId
 from domain.value_objects.stream_status import StreamStatus
 from domain.value_objects.webhook_config import WebhookConfig
@@ -90,7 +91,9 @@ class TestUseCaseStateTransitions:
                 state_repository=JsonStateRepository(str(state_file)),
                 change_detector=StreamChangeDetector(),
             )
-            stream_repo.get_live_streams.side_effect = current
+            stream_repo.get_live_streams.side_effect = [
+                LiveStreams(result) if isinstance(result, list) else result for result in current
+            ]
             with patch(f"{USE_CASE_MODULE}.datetime") as mock_datetime:
                 mock_datetime.now.return_value = datetime(2026, 1, 1, hour)
                 use_case.execute(list(channels))
@@ -198,6 +201,18 @@ class TestUseCaseStateTransitions:
 
         run(6, [streams])
         assert self.notified(gateway) == ["v1", "v2"]
+
+    def test_unreadable_stream_keeps_notified_id(self, run, gateway):
+        """通知済みの配信が一時的に読み取れなくても、回復後に再び通知しない"""
+        v1, v2, v3 = make_stream("v1", 1), make_stream("v2", 2), make_stream("v3", 3)
+        run(1, [[v1]])
+
+        # v3 は未通知なので、読み取れるようになってから通知する
+        unreadable = LiveStreams([v2], unreadable_ids=["v1", "v3"])
+        assert run(2, [unreadable]) == self.state(["v2", "v1"], 2, 2)
+
+        assert run(3, [[v3, v2, v1]]) == self.state(["v1", "v2", "v3"], 3, 3)
+        assert self.notified(gateway) == ["v1", "v2", "v3"]
 
     def test_old_state_file_does_not_notify_again(self, state_file, run, gateway):
         """IDが1つだけの以前の形式を読み、同じ配信を再び通知しない"""

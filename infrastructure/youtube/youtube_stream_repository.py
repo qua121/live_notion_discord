@@ -7,7 +7,7 @@ StreamRepositoryインターフェースの具象実装
 - 合計コスト: 2 units/回（1/50に削減）
 """
 
-from typing import Any, Callable, Dict, List, Optional, TypeVar
+from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 import logging
 import time
 from datetime import datetime, timezone, timedelta
@@ -16,7 +16,7 @@ from googleapiclient.errors import HttpError
 
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
-from domain.repositories.stream_repository import QuotaExceededError, StreamRepository
+from domain.repositories.stream_repository import LiveStreams, QuotaExceededError, StreamRepository
 from domain.value_objects.stream_status import StreamStatus
 
 logger = logging.getLogger(__name__)
@@ -169,7 +169,7 @@ class YouTubeStreamRepository(StreamRepository):
             # 非標準的なチャンネルIDの場合はエラー
             raise RepositoryError(f"非標準的なチャンネルID形式: {channel_id}")
 
-    def get_live_streams(self, channel: Channel) -> List[Stream]:
+    def get_live_streams(self, channel: Channel) -> LiveStreams:
         """
         チャンネルの配信中の動画をすべて取得
 
@@ -182,19 +182,32 @@ class YouTubeStreamRepository(StreamRepository):
             video_ids = self._fetch_recent_video_ids(channel)
             if not video_ids:
                 logger.debug(f"動画なし: {channel.name}")
-                return []
+                return LiveStreams([])
 
-            streams = []
+            streams: List[Stream] = []
+            failures: List[Tuple[str, Exception]] = []
 
             for video in self._fetch_videos(video_ids, channel):
-                if video["snippet"].get("liveBroadcastContent", "none") == "live":
-                    stream = self._to_live_stream(video)
-                    logger.debug(f"配信中: {channel.name} - {stream.title}")
-                    streams.append(stream)
+                try:
+                    if video["snippet"].get("liveBroadcastContent", "none") == "live":
+                        stream = self._to_live_stream(video)
+                        logger.debug(f"配信中: {channel.name} - {stream.title}")
+                        streams.append(stream)
+                except Exception as e:
+                    failures.append((video.get("id", ""), e))
 
+            if failures and not streams:
+                # 未配信と区別できないため、エラーとして扱う
+                raise failures[0][1]
+
+            for video_id, error in failures:
+                logger.error(
+                    f"動画の情報を読み取れないため飛ばします "
+                    f"({channel.name}, ID: {video_id}): {error}"
+                )
             if not streams:
                 logger.debug(f"配信なし: {channel.name}")
-            return streams
+            return LiveStreams(streams, unreadable_ids=[video_id for video_id, _ in failures])
 
         except (QuotaExceededError, RepositoryError):
             # 分類済みのエラーはそのまま再送出

@@ -68,7 +68,8 @@ class MonitorStreamsUseCase:
         logger.debug(f"チャンネル {channel.name} をチェック中")
 
         # 1. 配信中の動画を取得（失敗時は例外になり、保存済みの状態は変えない）
-        streams = self._stream_repo.get_live_streams(channel)
+        live = self._stream_repo.get_live_streams(channel)
+        streams = live.streams
 
         # 2. 前回の状態を取得
         previous_state = self._state_repo.get_state(channel.id)
@@ -82,6 +83,14 @@ class MonitorStreamsUseCase:
                     continue
                 last_notified = datetime.now()
             notified_video_ids.append(stream.video_id)
+
+        # 読み取れなかった動画は終わったとは限らないため、通知済みのIDを残す
+        if previous_state:
+            notified_video_ids += [
+                video_id
+                for video_id in previous_state.notified_video_ids
+                if video_id in live.unreadable_ids
+            ]
 
         # 4. 状態更新
         if streams and not notified_video_ids:
