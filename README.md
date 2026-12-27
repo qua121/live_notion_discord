@@ -216,11 +216,15 @@ https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx
 |------|------|------|------------|
 | `check_interval` | number | チェック間隔（秒） | 60 |
 | `channels[].id` | string | YouTubeチャンネルID（UC始まり24文字） | - |
-| `channels[].name` | string | 表示名（任意） | - |
+| `channels[].name` | string | 表示名（任意） | チャンネルID |
 | `channels[].mention` | string | Discordメンション（`@everyone`, `@here`, `<@&ロールID>`） | `@everyone` |
 | `notification.color` | number | 埋め込みの色（10進数） | 16711680（赤） |
 | `notification.show_thumbnail` | boolean | サムネイル表示 | true |
 | `log_level` | string | ログレベル（DEBUG/INFO/WARNING/ERROR） | INFO |
+
+`channels[].mention` は、環境変数 `DISCORD_WEBHOOK_URL` のWebhookに送るときのメンションです。
+上位の `webhooks` がない設定では、`channels[].webhooks` と `mention` を省略したチャンネルも `DISCORD_WEBHOOK_URL` に `@everyone` 付きで通知します。
+上位の `webhooks` がある設定では、通知先のないチャンネルがあると起動時にエラーになります。
 
 ### Discordメンションの書き方
 
