@@ -12,7 +12,7 @@ Python 3.10 以上。
 
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
-python -m pytest                          # キーは不要。統合テスト6件は API キーがないとスキップされる
+python -m pytest                          # キーは不要。環境変数 YOUTUBE_API_KEY があると、統合テスト6件が実際の YouTube に通信するので、外して実行する
 flake8 . --select=E9,F63,F7,F82           # CI で必ず通す検査
 python main.py                            # 実際に通知が送られる。config/.env と config/config.json が必要
 ```
