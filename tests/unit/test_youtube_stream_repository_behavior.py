@@ -216,3 +216,24 @@ class TestRetry:
         assert caplog.messages == [
             "YouTube APIクォータ超過を検出しました。JST 18:00まで待機します（約2時間3分）"
         ]
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"error": {"code": 403, "message": "API not enabled"}},
+            {"error": {"code": 403, "message": "m", "details": ["quotaExceeded"]}},
+            {},
+        ],
+    )
+    def test_403_without_errors_list(self, repository, youtube, channel, sleep, caplog, body):
+        """本文に errors の一覧がない403も、理由の分かるエラーになる"""
+        response = Mock(status=403, reason="Forbidden")
+        error = HttpError(response, json.dumps(body).encode("utf-8"))
+        set_responses(youtube, [error])
+
+        with pytest.raises(RepositoryError) as exc_info:
+            repository.get_current_stream(channel)
+
+        assert str(exc_info.value) == f"YouTube API エラー (playlistItems.list (配信者A)): {error}"
+        sleep.assert_not_called()
+        assert caplog.messages == []
