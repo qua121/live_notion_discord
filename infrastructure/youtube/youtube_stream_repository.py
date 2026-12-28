@@ -7,7 +7,7 @@ StreamRepositoryインターフェースの具象実装
 - 合計コスト: 2 units/回（1/50に削減）
 """
 
-from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 import logging
 import time
 from datetime import datetime, timezone, timedelta
@@ -34,8 +34,8 @@ T = TypeVar("T")
 class YouTubeStreamRepository(StreamRepository):
     """YouTube APIを使用した配信情報取得の実装（コスト最適化版）"""
 
-    # 最新何件の動画をチェックするか
-    MAX_RECENT_VIDEOS = 20
+    # 1回に調べる動画の数。どちらのAPIも、1回（1 unit）で取得できるのは50件まで
+    MAX_VIDEOS = 50
 
     # リトライ設定
     MAX_RETRIES = 3
@@ -169,17 +169,22 @@ class YouTubeStreamRepository(StreamRepository):
             # 非標準的なチャンネルIDの場合はエラー
             raise RepositoryError(f"非標準的なチャンネルID形式: {channel_id}")
 
-    def get_live_streams(self, channel: Channel) -> LiveStreams:
+    def get_live_streams(
+        self, channel: Channel, known_video_ids: Sequence[str] = ()
+    ) -> LiveStreams:
         """
         チャンネルの配信中の動画をすべて取得
 
         コスト最適化版:
         1. playlistItems.list で最新N件の動画IDを取得 (1 unit)
-        2. videos.list で一括取得してliveBroadcastContent='live'をチェック (1 unit)
+        2. known_video_ids と合わせて50件までを videos.list で一括取得し、
+           liveBroadcastContent='live'をチェック (1 unit)
         合計: 2 units/回
         """
         try:
-            video_ids = self._fetch_recent_video_ids(channel)
+            recent_ids = self._fetch_recent_video_ids(channel)
+            # 重複を除き、配信中だった動画を優先する
+            video_ids = list(dict.fromkeys([*known_video_ids, *recent_ids]))[: self.MAX_VIDEOS]
             if not video_ids:
                 logger.debug(f"動画なし: {channel.name}")
                 return LiveStreams([])
@@ -187,7 +192,8 @@ class YouTubeStreamRepository(StreamRepository):
             streams: List[Stream] = []
             failures: List[Tuple[str, Exception]] = []
 
-            for video in self._fetch_videos(video_ids, channel):
+            videos = self._fetch_videos(video_ids, channel)
+            for video in videos:
                 try:
                     if video["snippet"].get("liveBroadcastContent", "none") == "live":
                         stream = self._to_live_stream(video)
@@ -207,7 +213,12 @@ class YouTubeStreamRepository(StreamRepository):
                 )
             if not streams:
                 logger.debug(f"配信なし: {channel.name}")
-            return LiveStreams(streams, unreadable_ids=[video_id for video_id, _ in failures])
+
+            unreadable_ids = [video_id for video_id, _ in failures]
+            # 応答にない動画は、終わったとは限らない
+            found_ids = {video.get("id") for video in videos}
+            unreadable_ids += [v for v in known_video_ids if v not in found_ids]
+            return LiveStreams(streams, unreadable_ids)
 
         except (QuotaExceededError, RepositoryError):
             # 分類済みのエラーはそのまま再送出
@@ -226,7 +237,7 @@ class YouTubeStreamRepository(StreamRepository):
             .list(
                 part="contentDetails",
                 playlistId=uploads_playlist_id,
-                maxResults=self.MAX_RECENT_VIDEOS,
+                maxResults=self.MAX_VIDEOS,
             )
             .execute(),
             f"playlistItems.list ({channel.name})",

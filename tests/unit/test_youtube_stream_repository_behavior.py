@@ -102,7 +102,7 @@ class TestGetCurrentStream:
         assert stream.started_at == datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
         assert stream.status is StreamStatus.LIVE
         youtube.playlistItems().list.assert_called_once_with(
-            part="contentDetails", playlistId="UU1234567890123456789012", maxResults=20
+            part="contentDetails", playlistId="UU1234567890123456789012", maxResults=50
         )
         youtube.videos().list.assert_called_once_with(
             part="snippet,liveStreamingDetails,status", id="v1,v2"
@@ -125,6 +125,37 @@ class TestGetCurrentStream:
         assert live.unreadable_ids == []
         assert youtube.playlistItems().list.call_count == 1
         assert youtube.videos().list.call_count == 1
+
+    def test_checks_known_videos_and_recent_50_in_one_call(self, repository, youtube, channel):
+        """通知済みの動画も一緒に調べる。1回に50件までなので、2 units のまま"""
+        recent = [f"r{i}" for i in range(50)]
+        playlist = {"items": [{"contentDetails": {"videoId": v}} for v in recent]}
+        set_responses(youtube, [playlist], [{"items": [video("k1", "live"), video("r0", "none")]}])
+
+        live = repository.get_live_streams(channel, known_video_ids=["k1", "r0"])
+
+        assert [stream.video_id for stream in live.streams] == ["k1"]
+        assert live.unreadable_ids == []
+        assert youtube.playlistItems().list.call_count == 1
+        youtube.videos().list.assert_called_once()
+        ids = youtube.videos().list.call_args.kwargs["id"].split(",")
+        assert ids == ["k1", "r0"] + recent[1:49]
+
+    def test_missing_known_video_is_unreadable(self, repository, youtube, channel):
+        """問い合わせた通知済みの動画が応答になければ、終わったとはみなさない"""
+        set_responses(youtube, [PLAYLIST], [{"items": [video("v1", "none")]}])
+
+        live = repository.get_live_streams(channel, known_video_ids=["v1", "v2"])
+
+        assert live.streams == []
+        assert live.unreadable_ids == ["v2"]
+
+    def test_checks_known_videos_when_playlist_is_empty(self, repository, youtube, channel):
+        set_responses(youtube, [{"items": []}], [{"items": [video("v1", "live")]}])
+
+        live = repository.get_live_streams(channel, known_video_ids=["v1"])
+
+        assert [stream.video_id for stream in live.streams] == ["v1"]
 
     def test_skips_only_unreadable_live_video(self, repository, youtube, channel, caplog):
         """読み取れない動画があっても、ほかの配信は返す"""

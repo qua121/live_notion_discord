@@ -209,7 +209,7 @@ class TestUseCaseStateTransitions:
 
         # v3 は未通知なので、読み取れるようになってから通知する
         unreadable = LiveStreams([v2], unreadable_ids=["v1", "v3"])
-        assert run(2, [unreadable]) == self.state(["v2", "v1"], 2, 2)
+        assert run(2, [unreadable]) == self.state(["v1", "v2"], 2, 2)
 
         assert run(3, [[v3, v2, v1]]) == self.state(["v1", "v2", "v3"], 3, 3)
         assert self.notified(gateway) == ["v1", "v2", "v3"]

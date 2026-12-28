@@ -5,7 +5,7 @@ Infrastructure層で実装される
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Optional, Sequence
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
 
@@ -28,19 +28,22 @@ class LiveStreams:
     """チャンネルの配信中の動画"""
 
     streams: List[Stream]
-    unreadable_ids: List[str] = field(default_factory=list)  # 情報を読み取れなかった動画のID
+    unreadable_ids: List[str] = field(default_factory=list)  # 配信中か分からなかった動画のID
 
 
 class StreamRepository(ABC):
     """配信情報を取得するためのリポジトリインターフェース"""
 
     @abstractmethod
-    def get_live_streams(self, channel: Channel) -> LiveStreams:
+    def get_live_streams(
+        self, channel: Channel, known_video_ids: Sequence[str] = ()
+    ) -> LiveStreams:
         """
         チャンネルの配信中の動画をすべて取得
 
         Args:
             channel: 取得対象のチャンネル
+            known_video_ids: 前回まで配信中だった動画のID。最近の動画になくても調べる
 
         Returns:
             配信中の動画。配信していない場合は streams が空

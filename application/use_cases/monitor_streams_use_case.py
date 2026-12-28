@@ -36,6 +36,9 @@ class MonitorStreamsUseCase:
     # 削除されたWebhookなどに拒否されたとき、同じ配信で送る回数の上限
     MAX_REJECTIONS = 3
 
+    # 配信中か分からない動画を、通知済みとして残す数の上限。削除された動画がたまるのを防ぐ
+    MAX_UNREADABLE_VIDEOS = 10
+
     def __init__(
         self,
         stream_repository: StreamRepository,
@@ -76,17 +79,32 @@ class MonitorStreamsUseCase:
         """単一チャンネルの監視処理"""
         logger.debug(f"チャンネル {channel.name} をチェック中")
 
-        # 1. 配信中の動画を取得（失敗時は例外になり、保存済みの状態は変えない）
-        live = self._stream_repo.get_live_streams(channel)
-        streams = live.streams
-
-        # 2. 前回の状態を取得
+        # 1. 前回の状態を取得
         previous_state = self._state_repo.get_state(channel.id)
         last_notified = previous_state.last_notified if previous_state else None
 
-        # 3. 始まった順に確かめ、未通知の配信と、前回失敗した通知先に通知する
-        notified_video_ids = []
+        # 2. 配信中の動画を取得（失敗時は例外になり、保存済みの状態は変えない）
+        live = self._stream_repo.get_live_streams(
+            channel, previous_state.notified_video_ids if previous_state else []
+        )
+        streams = live.streams
+
+        notified_video_ids: List[str] = []
         webhook_failures: Dict[str, Dict[str, int]] = {}
+
+        # 3. 配信中か分からなかった動画は終わったとは限らないため、通知済みのIDを残す
+        if previous_state:
+            unreadable_ids = [
+                video_id
+                for video_id in previous_state.notified_video_ids
+                if video_id in live.unreadable_ids
+            ]
+            for video_id in unreadable_ids[-self.MAX_UNREADABLE_VIDEOS :]:
+                notified_video_ids.append(video_id)
+                if video_id in previous_state.webhook_failures:
+                    webhook_failures[video_id] = previous_state.webhook_failures[video_id]
+
+        # 4. 始まった順に確かめ、未通知の配信と、前回失敗した通知先に通知する
         for stream in sorted(streams, key=lambda s: s.started_at):
             video_id = stream.video_id
             is_notified = not self._change_detector.is_stream_started(previous_state, stream)
@@ -115,16 +133,7 @@ class MonitorStreamsUseCase:
             if failures:
                 webhook_failures[video_id] = failures
 
-        # 読み取れなかった動画は終わったとは限らないため、通知済みのIDを残す
-        if previous_state:
-            for video_id in previous_state.notified_video_ids:
-                if video_id not in live.unreadable_ids:
-                    continue
-                notified_video_ids.append(video_id)
-                if video_id in previous_state.webhook_failures:
-                    webhook_failures[video_id] = previous_state.webhook_failures[video_id]
-
-        # 4. 状態更新
+        # 5. 状態更新
         if streams and not notified_video_ids and not webhook_failures:
             # 1つも通知できていなければ状態は更新しない（次回再試行）
             return
@@ -134,7 +143,7 @@ class MonitorStreamsUseCase:
 
         # 終わった配信のIDは、ここで一覧から外れる
         new_state = StreamStateDto(
-            is_live=bool(streams),
+            is_live=bool(streams or notified_video_ids),
             notified_video_ids=notified_video_ids,
             last_checked=datetime.now(),
             last_notified=last_notified,
