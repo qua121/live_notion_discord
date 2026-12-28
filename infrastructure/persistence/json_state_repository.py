@@ -86,6 +86,8 @@ class JsonStateRepository(StateRepository):
         try:
             with open(temp_path, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())  # 停電に備え、置き換える前にディスクへ書き込む
             os.replace(temp_path, self._file_path)
         finally:
             temp_path.unlink(missing_ok=True)
