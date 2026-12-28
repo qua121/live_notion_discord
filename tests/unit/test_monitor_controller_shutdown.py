@@ -1,6 +1,7 @@
 """MonitorControllerのシャットダウン動作テスト"""
 
 import pytest
+import signal
 import time
 from unittest.mock import Mock, patch
 from threading import Thread
@@ -115,6 +116,22 @@ class TestMonitorControllerShutdown:
             )
             # このテストは実際のログ出力を確認するため、
             # 実装の詳細に依存するのでスキップ可能
+
+    @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+    def test_start_stops_on_signal(self, controller, mock_use_case, signum):
+        """監視中にSIGINTかSIGTERMを受け取ると、1周で終わる"""
+        # 合図が効かなければ2周目で止める
+        mock_use_case.execute.side_effect = [None, SystemExit]
+
+        with patch("presentation.cli.monitor_controller.signal.signal") as register, patch(
+            "presentation.cli.monitor_controller.time.sleep",
+            side_effect=lambda _: dict(c.args for c in register.call_args_list)[signum](
+                signum, None
+            ),
+        ):
+            controller.start()
+
+        assert mock_use_case.execute.call_count == 1
 
     def test_shutdown_signal_sets_running_false(self, controller):
         """_handle_shutdown()が_runningをFalseに設定"""
