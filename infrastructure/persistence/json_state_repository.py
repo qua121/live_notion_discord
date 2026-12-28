@@ -5,6 +5,7 @@ StateRepositoryインターフェースの具象実装
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Optional, Dict
 
@@ -58,10 +59,13 @@ class JsonStateRepository(StateRepository):
             with open(self._file_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
 
-            self._state_cache = {
-                channel_id: StreamStateDto.from_dict(state_data)
-                for channel_id, state_data in data.items()
-            }
+            self._state_cache = {}
+            for channel_id, state_data in data.items():
+                try:
+                    self._state_cache[channel_id] = StreamStateDto.from_dict(state_data)
+                except Exception as e:
+                    # 1件が壊れていても、ほかのチャンネルの状態は残す
+                    logger.warning(f"状態を読み込めないため無視します: {channel_id} ({e!r})")
             logger.info(f"状態ファイル読み込み完了: {len(self._state_cache)}チャンネル")
 
         except Exception as e:
@@ -69,11 +73,19 @@ class JsonStateRepository(StateRepository):
             self._state_cache = {}
 
     def _save_to_file(self) -> None:
-        """状態をファイルに保存"""
+        """状態をファイルに保存
+
+        一時ファイルに書き終えてから置き換え、途中で止まっても前の状態を残す。
+        """
         # ディレクトリが存在しない場合は作成
         self._file_path.parent.mkdir(parents=True, exist_ok=True)
 
         data = {channel_id: state.to_dict() for channel_id, state in self._state_cache.items()}
 
-        with open(self._file_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        temp_path = self._file_path.with_name(f"{self._file_path.name}.tmp")
+        try:
+            with open(temp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(temp_path, self._file_path)
+        finally:
+            temp_path.unlink(missing_ok=True)
