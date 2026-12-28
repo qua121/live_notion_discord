@@ -17,7 +17,7 @@ class Stream:
 
     video_id: str
     title: str
-    thumbnail_url: str
+    thumbnail_url: str  # 画像がなければ空
     started_at: datetime
     status: StreamStatus
 

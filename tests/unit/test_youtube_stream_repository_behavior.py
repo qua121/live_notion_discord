@@ -160,25 +160,50 @@ class TestGetCurrentStream:
     def test_skips_only_unreadable_live_video(self, repository, youtube, channel, caplog):
         """読み取れない動画があっても、ほかの配信は返す"""
         broken = video("v1", "live")
-        del broken["snippet"]["thumbnails"]["high"]
+        del broken["snippet"]["publishedAt"]
         set_responses(youtube, [PLAYLIST], [{"items": [broken, video("v2", "live")]}])
 
         live = repository.get_live_streams(channel)
 
         assert [stream.video_id for stream in live.streams] == ["v2"]
         assert live.unreadable_ids == ["v1"]
-        assert caplog.messages == ["動画の情報を読み取れないため飛ばします (配信者A, ID: v1): 'high'"]
+        assert caplog.messages == ["動画の情報を読み取れないため飛ばします (配信者A, ID: v1): 'publishedAt'"]
 
     def test_raises_when_no_live_video_is_readable(self, repository, youtube, channel, caplog):
         """読み取れる配信が1つもなければ、未配信とはせずエラーにする"""
         broken = video("v1", "live")
-        del broken["snippet"]["thumbnails"]["high"]
+        del broken["snippet"]["publishedAt"]
         set_responses(youtube, [PLAYLIST], [{"items": [broken, video("v2", "none")]}])
 
-        with pytest.raises(RepositoryError, match="^配信情報取得エラー: 'high'$"):
+        with pytest.raises(RepositoryError, match="^配信情報取得エラー: 'publishedAt'$"):
             repository.get_live_streams(channel)
 
-        assert caplog.messages == ["予期しないエラー (配信者A): 'high'"]
+        assert caplog.messages == ["予期しないエラー (配信者A): 'publishedAt'"]
+
+    @pytest.mark.parametrize(
+        "sizes, expected",
+        [
+            (["default", "medium", "high", "maxres"], "high"),
+            (["default", "medium", "standard", "maxres"], "standard"),
+            (["default", "medium"], "medium"),
+            (["default"], "default"),
+            ([], ""),
+        ],
+    )
+    def test_thumbnail_size_fallback(self, repository, youtube, channel, sizes, expected):
+        """high がなければ別のサイズを使い、1つもなくても配信を見つける"""
+        live = video("v1", "live")
+        live["snippet"]["thumbnails"] = {size: {"url": size} for size in sizes}
+        set_responses(youtube, [PLAYLIST], [{"items": [live]}])
+
+        assert repository.get_current_stream(channel).thumbnail_url == expected
+
+    def test_thumbnails_missing(self, repository, youtube, channel):
+        live = video("v1", "live")
+        del live["snippet"]["thumbnails"]
+        set_responses(youtube, [PLAYLIST], [{"items": [live]}])
+
+        assert repository.get_current_stream(channel).thumbnail_url == ""
 
     @pytest.mark.parametrize("details", [{}, {"liveStreamingDetails": {}}])
     def test_falls_back_to_published_at(self, repository, youtube, channel, details):

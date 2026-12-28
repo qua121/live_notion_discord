@@ -15,14 +15,14 @@ from infrastructure.discord.discord_notification_gateway import DiscordNotificat
 THUMBNAIL = "https://example.com/t.jpg"
 
 
-def send(**options):
+def send(thumbnail=THUMBNAIL, **options):
     """1件通知し、requests.post の呼び出しを返す"""
     channel = Channel(
         id=ChannelId("UC1234567890123456789012"),
         name="A",
         webhooks=[WebhookConfig(url="https://discord.com/api/webhooks/1/dummy", mention="@here")],
     )
-    stream = Stream("v1", "配信", THUMBNAIL, datetime(2026, 1, 1), StreamStatus.LIVE)
+    stream = Stream("v1", "配信", thumbnail, datetime(2026, 1, 1), StreamStatus.LIVE)
 
     with patch("requests.post", return_value=Mock(status_code=204)) as post:
         DiscordNotificationGateway(**options).notify_stream_start(channel, stream)
@@ -39,6 +39,10 @@ def send(**options):
 )
 def test_thumbnail_follows_setting(options, image):
     assert send(**options).kwargs["json"]["embeds"][0].get("image") == image
+
+
+def test_no_image_when_thumbnail_is_unknown():
+    assert "image" not in send(thumbnail="").kwargs["json"]["embeds"][0]
 
 
 def test_notification_content():

@@ -3,14 +3,14 @@
 from abc import ABC, abstractmethod
 from typing import Optional
 from domain.value_objects.channel_id import ChannelId
-from application.dto.stream_state_dto import StreamStateDto
+from domain.entities.stream_state import StreamState
 
 
 class StateRepository(ABC):
     """配信状態を永続化するためのリポジトリインターフェース"""
 
     @abstractmethod
-    def get_state(self, channel_id: ChannelId) -> Optional[StreamStateDto]:
+    def get_state(self, channel_id: ChannelId) -> Optional[StreamState]:
         """
         チャンネルの前回の状態を取得
 
@@ -23,7 +23,7 @@ class StateRepository(ABC):
         pass
 
     @abstractmethod
-    def save_state(self, channel_id: ChannelId, state: StreamStateDto) -> None:
+    def save_state(self, channel_id: ChannelId, state: StreamState) -> None:
         """
         チャンネルの状態を保存
 

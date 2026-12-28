@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from application.dto.stream_state_dto import StreamStateDto
+from domain.entities.stream_state import StreamState
 from domain.value_objects.channel_id import ChannelId
 from infrastructure.persistence.json_state_repository import (
     JsonStateRepository,
@@ -20,8 +20,8 @@ CHANNEL_A = ChannelId("UCaaaaaaaaaaaaaaaaaaaaaa")
 CHANNEL_B = ChannelId("UCbbbbbbbbbbbbbbbbbbbbbb")
 
 
-def make_state(video_id: str) -> StreamStateDto:
-    return StreamStateDto(
+def make_state(video_id: str) -> StreamState:
+    return StreamState(
         is_live=True,
         notified_video_ids=[video_id],
         last_checked=datetime(2026, 1, 1),

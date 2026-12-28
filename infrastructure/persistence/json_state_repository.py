@@ -12,7 +12,7 @@ from typing import Optional, Dict
 
 from domain.value_objects.channel_id import ChannelId
 from domain.repositories.state_repository import StateRepository
-from application.dto.stream_state_dto import StreamStateDto
+from domain.entities.stream_state import StreamState
 
 logger = logging.getLogger(__name__)
 
@@ -32,14 +32,14 @@ class JsonStateRepository(StateRepository):
             file_path: 状態ファイルのパス
         """
         self._file_path = Path(file_path)
-        self._state_cache: Dict[str, StreamStateDto] = {}
+        self._state_cache: Dict[str, StreamState] = {}
         self._load_from_file()
 
-    def get_state(self, channel_id: ChannelId) -> Optional[StreamStateDto]:
+    def get_state(self, channel_id: ChannelId) -> Optional[StreamState]:
         """チャンネルの状態を取得"""
         return self._state_cache.get(str(channel_id))
 
-    def save_state(self, channel_id: ChannelId, state: StreamStateDto) -> None:
+    def save_state(self, channel_id: ChannelId, state: StreamState) -> None:
         """チャンネルの状態を保存"""
         try:
             self._state_cache[str(channel_id)] = state
@@ -64,7 +64,7 @@ class JsonStateRepository(StateRepository):
             has_broken_entry = False
             for channel_id, state_data in data.items():
                 try:
-                    self._state_cache[channel_id] = StreamStateDto.from_dict(state_data)
+                    self._state_cache[channel_id] = StreamState.from_dict(state_data)
                 except Exception as e:
                     # 1件が壊れていても、ほかのチャンネルの状態は残す
                     logger.warning(f"状態を読み込めないため無視します: {channel_id} ({e!r})")

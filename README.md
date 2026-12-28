@@ -520,8 +520,7 @@ live-stream-discord-bot/
 │   └── repositories/    # リポジトリインターフェース（抽象）
 ├── application/         # アプリケーション層（ユースケース）
 │   ├── use_cases/       # ビジネスロジック
-│   ├── services/        # アプリケーションサービス
-│   └── dto/             # データ転送オブジェクト
+│   └── services/        # アプリケーションサービス
 ├── infrastructure/      # インフラ層（外部システム実装）
 │   ├── youtube/         # YouTube API実装
 │   ├── discord/         # Discord Webhook実装
