@@ -15,7 +15,9 @@ class WebhookConfig:
     mention: str = ""
 
     # Discord Webhook URLの形式: https://discord.com/api/webhooks/{id}/{token}
-    WEBHOOK_PATTERN = re.compile(r"^https://discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+$")
+    WEBHOOK_PATTERN = re.compile(
+        r"^https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+$"
+    )
 
     @property
     def id(self) -> str:

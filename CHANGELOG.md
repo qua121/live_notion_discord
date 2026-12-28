@@ -13,6 +13,10 @@
 - YouTube APIの1日の消費量が無料枠を超える見込みの設定では、起動時に警告を表示
 - 未対応の `include_end_notification` を設定例から削除し、`true` にすると警告を表示
 
+- 設定の間違いを起動時に「設定エラー」として示すように変更。`notification.color`（0から16777215までの整数）、`notification.show_thumbnail`（trueかfalse）、`log_level` に使えない値があると起動しません
+- 環境変数 `DISCORD_WEBHOOK_URL` は、使う設定のときだけ必須に変更
+- `canary.discord.com` と `ptb.discord.com` のWebhook URLに対応
+
 ### Fixed
 - 複数のWebhookの一部だけ失敗したとき、失敗した通知先だけに次のチェックで送り直すように修正。これまでは二度と届きませんでした。削除されたWebhookなどに3回拒否されたら、その配信の通知はあきらめます
 - 配信中の動画が、APIの応答から一時的に抜けても、もう一度通知しないように修正

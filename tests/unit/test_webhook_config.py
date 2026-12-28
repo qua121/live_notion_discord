@@ -39,6 +39,18 @@ class TestWebhookConfig:
         )
         assert config.url == "https://discordapp.com/api/webhooks/123456789/abcdefg"
 
+    @pytest.mark.parametrize("host", ["canary.discord.com", "ptb.discord.com"])
+    def test_valid_webhook_config_test_client_domain(self, host):
+        """Canary版とPTB版のDiscordでコピーしたURLも受け入れる"""
+        url = f"https://{host}/api/webhooks/123456789/abcdefg"
+        config = WebhookConfig(url=url)
+        assert (config.url, config.id) == (url, "123456789")
+
+    @pytest.mark.parametrize("host", ["evil.discord.com", "canary.example.com", "canaryxdiscord.com"])
+    def test_invalid_webhook_url_other_host(self, host):
+        with pytest.raises(ValueError, match="不正なWebhook URL形式"):
+            WebhookConfig(url=f"https://{host}/api/webhooks/123456789/abcdefg")
+
     def test_invalid_webhook_url_not_discord(self):
         """Discord以外のURLの場合、ValueErrorが発生"""
         with pytest.raises(ValueError, match="不正なWebhook URL形式"):

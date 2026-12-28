@@ -158,6 +158,8 @@ YOUTUBE_API_KEY=あなたのYouTube API Key
 DISCORD_WEBHOOK_URL=あなたのDiscord Webhook URL
 ```
 
+`config/config.json` ですべての通知先を `webhooks` に書く場合、`DISCORD_WEBHOOK_URL` は要りません。
+
 ### 6. 監視対象チャンネルの設定
 
 ```bash
@@ -220,9 +222,9 @@ https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx
 | `channels[].id` | string | YouTubeチャンネルID（UC始まり24文字） | - |
 | `channels[].name` | string | 表示名（任意） | チャンネルID |
 | `channels[].mention` | string | Discordメンション（`@everyone`, `@here`, `<@&ロールID>`） | `@everyone` |
-| `notification.color` | number | 埋め込みの色（10進数） | 16711680（赤） |
-| `notification.show_thumbnail` | boolean | サムネイル表示 | true |
-| `log_level` | string | ログレベル（DEBUG/INFO/WARNING/ERROR） | INFO |
+| `notification.color` | number | 埋め込みの色（10進数、0〜16777215） | 16711680（赤） |
+| `notification.show_thumbnail` | boolean | サムネイル表示（`true` か `false`） | true |
+| `log_level` | string | ログレベル（DEBUG/INFO/WARNING/ERROR/CRITICAL） | INFO |
 
 1日を割り切れる間隔（60、300、600、3600など）では、日本時間の0時から数えた区切りの時刻にチェックします。300なら毎時0分、5分、10分です。割り切れない間隔（420など）では、チェックが終わってからその秒数だけ待ちます。
 
