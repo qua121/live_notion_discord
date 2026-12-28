@@ -9,15 +9,21 @@
 依存性: インターフェース（抽象）のみに依存
 """
 
-from typing import List
+from dataclasses import replace
+from typing import Dict, List
 import logging
 from datetime import datetime
 
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
 from domain.repositories.stream_repository import QuotaExceededError, StreamRepository
-from domain.repositories.notification_gateway import NotificationGateway
+from domain.repositories.notification_gateway import (
+    NotificationError,
+    NotificationGateway,
+    WebhookFailure,
+)
 from domain.repositories.state_repository import StateRepository
+from domain.value_objects.webhook_config import WebhookConfig
 from application.services.stream_change_detector import StreamChangeDetector
 from application.dto.stream_state_dto import StreamStateDto
 
@@ -26,6 +32,9 @@ logger = logging.getLogger(__name__)
 
 class MonitorStreamsUseCase:
     """配信監視を実行するユースケース"""
+
+    # 削除されたWebhookなどに拒否されたとき、同じ配信で送る回数の上限
+    MAX_REJECTIONS = 3
 
     def __init__(
         self,
@@ -75,25 +84,48 @@ class MonitorStreamsUseCase:
         previous_state = self._state_repo.get_state(channel.id)
         last_notified = previous_state.last_notified if previous_state else None
 
-        # 3. 始まった順に確かめ、未通知の配信だけ通知する
+        # 3. 始まった順に確かめ、未通知の配信と、前回失敗した通知先に通知する
         notified_video_ids = []
+        webhook_failures: Dict[str, Dict[str, int]] = {}
         for stream in sorted(streams, key=lambda s: s.started_at):
-            if self._change_detector.is_stream_started(previous_state, stream):
-                if not self._notify_start(channel, stream):
-                    continue
-                last_notified = datetime.now()
-            notified_video_ids.append(stream.video_id)
+            video_id = stream.video_id
+            is_notified = not self._change_detector.is_stream_started(previous_state, stream)
+            failures = (
+                dict(previous_state.webhook_failures.get(video_id, {})) if previous_state else {}
+            )
+            targets = [
+                webhook
+                for webhook in channel.webhooks
+                if failures.get(webhook.id, 0) < self.MAX_REJECTIONS
+                and (webhook.id in failures or not is_notified)
+            ]
+            if targets:
+                failed = self._notify_start(replace(channel, webhooks=targets), stream)
+                self._update_failures(failures, targets, failed)
+                if len(failed) < len(targets):
+                    is_notified = True
+                    last_notified = datetime.now()
+
+            if is_notified:
+                notified_video_ids.append(video_id)
+                # あきらめた通知先は、届いたものとして扱う
+                failures = {k: n for k, n in failures.items() if n < self.MAX_REJECTIONS}
+            else:
+                failures = {k: n for k, n in failures.items() if n > 0}
+            if failures:
+                webhook_failures[video_id] = failures
 
         # 読み取れなかった動画は終わったとは限らないため、通知済みのIDを残す
         if previous_state:
-            notified_video_ids += [
-                video_id
-                for video_id in previous_state.notified_video_ids
-                if video_id in live.unreadable_ids
-            ]
+            for video_id in previous_state.notified_video_ids:
+                if video_id not in live.unreadable_ids:
+                    continue
+                notified_video_ids.append(video_id)
+                if video_id in previous_state.webhook_failures:
+                    webhook_failures[video_id] = previous_state.webhook_failures[video_id]
 
         # 4. 状態更新
-        if streams and not notified_video_ids:
+        if streams and not notified_video_ids and not webhook_failures:
             # 1つも通知できていなければ状態は更新しない（次回再試行）
             return
         if not streams and previous_state and not previous_state.is_live:
@@ -106,16 +138,35 @@ class MonitorStreamsUseCase:
             notified_video_ids=notified_video_ids,
             last_checked=datetime.now(),
             last_notified=last_notified,
+            webhook_failures=webhook_failures,
         )
         self._state_repo.save_state(channel.id, new_state)
 
-    def _notify_start(self, channel: Channel, stream: Stream) -> bool:
-        """配信開始を通知し、成功したかどうかを返す"""
+    def _notify_start(self, channel: Channel, stream: Stream) -> List[WebhookFailure]:
+        """配信開始を通知し、失敗した通知先を返す"""
         logger.info(f"配信開始を検知: {channel.name} - {stream.title}")
         try:
-            self._notification_gateway.notify_stream_start(channel, stream)
+            failed = self._notification_gateway.notify_stream_start(channel, stream)
         except Exception as e:
             logger.error(f"通知送信失敗: {channel.name} - {e}")
-            return False
+            if isinstance(e, NotificationError) and e.failures:
+                return e.failures
+            return [WebhookFailure(webhook, is_rejected=False) for webhook in channel.webhooks]
         logger.info(f"通知送信完了: {channel.name}")
-        return True
+        return failed
+
+    def _update_failures(
+        self, failures: Dict[str, int], targets: List[WebhookConfig], failed: List[WebhookFailure]
+    ) -> None:
+        """送信の結果に合わせて、通知先ごとの拒否された回数を書き換える"""
+        rejections = {webhook.id: failures.get(webhook.id, 0) for webhook in targets}
+        for webhook_id in rejections:
+            failures.pop(webhook_id, None)
+        for failure in failed:
+            webhook_id = failure.webhook.id
+            failures[webhook_id] = rejections[webhook_id] + failure.is_rejected
+            if failures[webhook_id] >= self.MAX_REJECTIONS:
+                logger.error(
+                    f"Webhook {webhook_id} に{self.MAX_REJECTIONS}回拒否されたため、"
+                    "この配信の通知をあきらめます。削除されていないか、設定を確認してください"
+                )

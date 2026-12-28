@@ -1,8 +1,8 @@
 """配信状態データ転送オブジェクト"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 
 @dataclass
@@ -13,15 +13,20 @@ class StreamStateDto:
     notified_video_ids: List[str]  # 配信中で、開始を通知済みの動画ID
     last_checked: datetime
     last_notified: Optional[datetime]
+    # まだ届いていない通知先。動画ID → Webhook ID → 拒否された回数
+    webhook_failures: Dict[str, Dict[str, int]] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         """辞書形式に変換（JSON保存用）"""
-        return {
+        data = {
             "is_live": self.is_live,
             "notified_video_ids": self.notified_video_ids,
             "last_checked": self.last_checked.isoformat(),
             "last_notified": self.last_notified.isoformat() if self.last_notified else None,
         }
+        if self.webhook_failures:
+            data["webhook_failures"] = self.webhook_failures
+        return data
 
     @classmethod
     def from_dict(cls, data: dict) -> "StreamStateDto":
@@ -39,4 +44,8 @@ class StreamStateDto:
             last_notified=(
                 datetime.fromisoformat(data["last_notified"]) if data.get("last_notified") else None
             ),
+            webhook_failures={
+                video_id: {webhook_id: int(count) for webhook_id, count in failures.items()}
+                for video_id, failures in data.get("webhook_failures", {}).items()
+            },
         )

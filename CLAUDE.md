@@ -26,6 +26,7 @@ python main.py                            # 実際に通知が送られる。con
 `main.py` が部品を組み立てる → `MonitorController` が `check_interval` 秒(既定は300)ごとに呼ぶ → `MonitorStreamsUseCase` が YouTube を調べる → `StreamChangeDetector` が未通知の配信かを判定 → Discord に通知し、`data/state.json` に保存する。
 
 - `data/state.json` には、チャンネルごとに通知済みの動画 ID の一覧を保存する。API エラーの回は状態を変えない。変えると、続いている配信を再び通知してしまう。
+- 1つの通知先にでも届いた動画は、通知済みとして `notified_video_ids` に入れる。届いていない通知先は `webhook_failures` に Webhook の ID と、404 などで拒否された回数だけを保存する(トークンは保存しない)。項目を足すときは、以前の版が読んでも動くように、今ある項目の名前と意味を変えない。
 - API の消費は、1チャンネルの1回のチェックで 2 units。無料枠は1日 10,000 units。呼び出しを増やすときは、`monitor_controller.py` の `UNITS_PER_CHECK` と README の表も直す。
 - 上位の `webhooks` がある設定で通知先のないチャンネルは、起動時のエラーにする。書き忘れで意図しない `@everyone` を送らないため。
 
