@@ -709,9 +709,9 @@ tree -I "__pycache__|*.pyc|venv|env"
 プルリクエストを送る前に、以下を確認してください:
 
 1. テストが全て通ること（`pytest`）
-2. `flake8 . --select=E9,F63,F7,F82` でエラーが出ないこと
+2. `flake8 . --select=E9,F63,F7,F82` と `mypy .` でエラーが出ないこと
 
-`black` と `mypy` は既存のコードにも指摘が残っているため、必須ではありません。
+`black` は既存のコードにも指摘が残っているため、必須ではありません。
 
 詳細は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
 

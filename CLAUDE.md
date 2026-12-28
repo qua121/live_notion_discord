@@ -14,13 +14,14 @@ Python 3.10 以上。
 pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest                          # キーは不要。環境変数 YOUTUBE_API_KEY があると、統合テスト6件が実際の YouTube に通信するので、外して実行する
 flake8 . --select=E9,F63,F7,F82           # CI で必ず通す検査
+mypy .                                    # これも CI で必ず通す
 python main.py                            # 実際に通知が送られる。config/.env と config/config.json が必要
 ```
 
 - 設定は `config/config.json.example` をコピーして作る。JSON なのでコメントは書けない。
 - `test_notification.py` は自動テストではない。実行すると、設定した Webhook に `@everyone` 付きの通知を実際に送る。確認のために実行しない。
 - `tests/integration/test_youtube_stream_repository_mocked.py` は、統合テストと同じ内容をモックの API で動かす。`Channel` などの引数を変えたら、ここで気づける。
-- CI は main への push と PR で動く。Windows、macOS、Linux と Python 3.10〜3.12 の組み合わせ。
+- CI は main への push と PR で動く。Windows、macOS、Linux と Python 3.10〜3.13 の組み合わせ。mypy と pip-audit(依存の脆弱性)も、エラーがあれば失敗する。
 
 ## 処理の流れ
 `main.py` が部品を組み立てる → `MonitorController` が `check_interval` 秒(既定は300)ごとに呼ぶ → `MonitorStreamsUseCase` が YouTube を調べる → `StreamChangeDetector` が未通知の配信かを判定 → Discord に通知し、`data/state.json` に保存する。

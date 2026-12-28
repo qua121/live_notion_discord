@@ -5,3 +5,5 @@ pytest-mock>=3.11.1
 black>=23.7.0
 flake8>=6.1.0
 mypy>=1.5.0
+types-httplib2
+types-pytz

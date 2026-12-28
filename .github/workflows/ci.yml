@@ -14,7 +14,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ['3.10', '3.11', '3.12']
+        python-version: ['3.10', '3.11', '3.12', '3.13']
 
     steps:
     - name: Checkout code
@@ -77,8 +77,7 @@ jobs:
 
     - name: Type check with mypy
       run: |
-        mypy --install-types --non-interactive .
-      continue-on-error: true
+        mypy .
 
   security:
     name: Security Check
@@ -91,14 +90,15 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
-        python-version: '3.11'
+        # 3.11以前は古いsetuptoolsが最初から入り、使っていなくても検査に掛かる
+        python-version: '3.13'
 
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install safety
+        pip install -r requirements.txt
+        pip install pip-audit
 
     - name: Check for known security vulnerabilities
       run: |
-        safety check --json
-      continue-on-error: true
+        pip-audit

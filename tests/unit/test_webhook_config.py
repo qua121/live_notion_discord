@@ -1,5 +1,7 @@
 """WebhookConfig値オブジェクトのユニットテスト"""
 
+from dataclasses import FrozenInstanceError
+
 import pytest
 from domain.value_objects.webhook_config import WebhookConfig
 
@@ -125,5 +127,5 @@ class TestWebhookConfig:
             url="https://discord.com/api/webhooks/123456789/abcdefg",
             mention="@everyone"
         )
-        with pytest.raises(Exception):  # dataclass frozen=True raises FrozenInstanceError
-            config.url = "https://discord.com/api/webhooks/111111111/newtoken"
+        with pytest.raises(FrozenInstanceError):
+            setattr(config, "url", "https://discord.com/api/webhooks/111111111/newtoken")
