@@ -14,8 +14,7 @@ env/
 .venv/
 
 # Data
-data/*.json
-data/*.json.tmp
+data/*.json*
 !data/.gitkeep
 
 # Logs
