@@ -2,7 +2,7 @@
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
 import pytest
@@ -274,15 +274,15 @@ class TestRetry:
     def test_quota_exceeded(self, repository, youtube, channel, sleep, caplog):
         set_responses(youtube, [http_error(403, "quotaExceeded")])
 
-        with patch.object(repository, "_calculate_wait_until_jst_18", return_value=7384):
+        with patch.object(repository, "_calculate_wait_until_quota_reset", return_value=7384):
             with pytest.raises(QuotaExceededError) as exc_info:
                 repository.get_current_stream(channel)
 
-        assert str(exc_info.value) == "クォータ超過。JST 18:00まで7384秒待機が必要です"
+        assert str(exc_info.value) == "クォータ超過。割り当てが戻るまで7384秒待機が必要です"
         assert youtube.playlistItems().list.call_count == 1
         sleep.assert_not_called()
         assert caplog.messages == [
-            "YouTube APIクォータ超過を検出しました。JST 18:00まで待機します（約2時間3分）"
+            "YouTube APIクォータ超過を検出しました。割り当てが戻るまで待機します（約2時間3分）"
         ]
 
     @pytest.mark.parametrize(
@@ -305,3 +305,46 @@ class TestRetry:
         assert str(exc_info.value) == f"YouTube API エラー (playlistItems.list (配信者A)): {error}"
         sleep.assert_not_called()
         assert caplog.messages == []
+
+
+class TestQuotaReset:
+    """割り当てが戻る太平洋時間の0時まで待つ秒数。戻るのが遅れても空振りしないよう5分足す"""
+
+    @staticmethod
+    def wait(year, month, day, hour, minute=0, second=0, microsecond=0):
+        """日本時間の指定の時刻から待つ秒数"""
+        jst = timezone(timedelta(hours=9))
+        now = datetime(year, month, day, hour, minute, second, microsecond, tzinfo=jst)
+        with patch(f"{MODULE}.datetime", wraps=datetime) as mock_datetime:
+            mock_datetime.now.side_effect = lambda tz: now.astimezone(tz)
+            return YouTubeStreamRepository._calculate_wait_until_quota_reset()
+
+    @pytest.mark.parametrize(
+        "now, expected",
+        [
+            ((2026, 7, 1, 15), 3600),  # 夏は日本時間16:00に戻る
+            ((2026, 7, 1, 16, 10), 24 * 3600 - 600),
+            ((2026, 1, 15, 16), 3600),  # 冬は17:00
+            ((2026, 1, 15, 17, 10), 24 * 3600 - 600),
+            ((2026, 12, 31, 18), 23 * 3600),  # 年をまたぐ
+        ],
+    )
+    def test_waits_until_pacific_midnight(self, now, expected):
+        assert self.wait(*now) == expected + 300
+
+    @pytest.mark.parametrize(
+        "now, expected",
+        [
+            ((2026, 3, 8, 17, 30), 22 * 3600 + 1800),  # 夏時間が始まる日は23時間
+            ((2026, 11, 1, 16, 30), 24 * 3600 + 1800),  # 終わる日は25時間
+        ],
+    )
+    def test_day_of_dst_change(self, now, expected):
+        assert self.wait(*now) == expected + 300
+
+    def test_error_just_after_midnight_waits_only_a_few_minutes(self):
+        """0時を過ぎてもまだ戻っていないときに、丸1日待たない"""
+        assert self.wait(2026, 7, 1, 16, 2) == 180
+
+    def test_never_wakes_up_early(self):
+        assert self.wait(2026, 7, 1, 15, 0, 0, 500000) == 3900

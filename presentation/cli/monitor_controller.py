@@ -109,7 +109,7 @@ class MonitorController:
         self._wait_with_interrupt_check(wait_seconds, check_interval=1, show_progress=False)
 
     def _handle_quota_exceeded(self, error: QuotaExceededError) -> None:
-        """クォータ超過時にJST 18:00まで待機"""
+        """クォータ超過時に、割り当てが戻るまで待機"""
         logger.error(f"YouTube APIクォータ超過: {error}")
 
         if error.wait_seconds <= 0:
@@ -117,7 +117,11 @@ class MonitorController:
             self._wait_with_interrupt_check(60, check_interval=1, show_progress=False)
             return
 
-        logger.info(f"JST 18:00まで待機します（{self._format_duration(error.wait_seconds)}）...")
+        resume_time = datetime.now(JST) + timedelta(seconds=error.wait_seconds)
+        logger.info(
+            f"JST {resume_time.strftime('%H:%M')}まで待機します"
+            f"（{self._format_duration(error.wait_seconds)}）..."
+        )
         logger.info("待機中はCtrl+Cで中断できます")
 
         # 待機（1分ごとに終了フラグを確認）
