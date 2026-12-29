@@ -9,6 +9,8 @@ import requests
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from urllib3.exceptions import ProtocolError, ReadTimeoutError
+
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
 from domain.repositories.notification_gateway import (
@@ -22,6 +24,10 @@ logger = logging.getLogger(__name__)
 
 class _RejectedError(NotificationError):
     """送り直しても成功しない見込みのエラー（Webhookの削除など）"""
+
+
+class _MaybeDeliveredError(NotificationError):
+    """送ったあとに応答がなく、届いたかどうか分からないエラー"""
 
 
 class DiscordNotificationGateway(NotificationGateway):
@@ -46,6 +52,7 @@ class DiscordNotificationGateway(NotificationGateway):
         複数のwebhookが設定されている場合、全てに送信を試みる。
         - 一部だけ失敗した場合は、失敗したWebhookを返す
         - 全て失敗した場合はNotificationErrorを投げる
+        - 届いたか分からない場合は失敗にしない。送り直すと、メンションが繰り返されるため
         """
         if not channel.webhooks:
             raise NotificationError(f"チャンネル '{channel.name}' にWebhookが設定されていません")
@@ -61,6 +68,11 @@ class DiscordNotificationGateway(NotificationGateway):
             try:
                 self._send_to_webhook(webhook_config.url, webhook_config.mention, embed)
                 logger.info(f"Discord通知送信成功: {channel.name} -> {short_url}")
+            except _MaybeDeliveredError as e:
+                logger.warning(
+                    f"Discordの応答がありません。届いた可能性があるので、送り直しません: "
+                    f"{channel.name} -> {short_url} - {e}"
+                )
             except Exception as e:
                 failures.append(WebhookFailure(webhook_config, isinstance(e, _RejectedError)))
                 details += f"  - {short_url}: {e}\n"
@@ -70,7 +82,7 @@ class DiscordNotificationGateway(NotificationGateway):
 
         # 結果のサマリーをログ出力
         logger.info(
-            f"Discord通知送信完了: {channel.name} - 成功: {success_count}/{len(channel.webhooks)}"
+            f"Discord通知送信完了: {channel.name} - 失敗: {len(failures)}/{len(channel.webhooks)}"
         )
 
         # 全て失敗した場合のみエラーを投げる
@@ -110,7 +122,21 @@ class DiscordNotificationGateway(NotificationGateway):
                 raise error_type(f"Discord API エラー: status={status}, body={response.text}")
 
         except requests.RequestException as e:
+            if self._may_be_delivered(e):
+                raise _MaybeDeliveredError(f"通知送信の結果が不明: {e}") from e
             raise NotificationError(f"通知送信失敗: {e}") from e
+
+    @staticmethod
+    def _may_be_delivered(error: requests.RequestException) -> bool:
+        """送ったあとの時間切れか切断か。接続できなかった場合は、届いていない
+
+        TLSの接続中の無応答などは、例外からは区別できないので、届いた可能性があるとみなす。
+        """
+        # 接続後の切断は、urllib3のProtocolErrorを包んだConnectionErrorになる
+        cause = error.args[0] if error.args else None
+        return isinstance(error, requests.ReadTimeout) or isinstance(
+            cause, (ProtocolError, ReadTimeoutError)
+        )
 
     @classmethod
     def _get_retry_after(cls, response: requests.Response) -> Optional[float]:
