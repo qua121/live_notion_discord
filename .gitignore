@@ -19,7 +19,7 @@ data/*.json.tmp
 !data/.gitkeep
 
 # Logs
-logs/*.log
+logs/*.log*
 !logs/.gitkeep
 
 # IDE
