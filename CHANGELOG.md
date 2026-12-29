@@ -115,8 +115,3 @@
 - `Removed`: 削除された機能
 - `Fixed`: バグ修正
 - `Security`: セキュリティ関連の修正
-
----
-
-[Unreleased]: https://github.com/YOUR_USERNAME/live-stream-discord-bot/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/YOUR_USERNAME/live-stream-discord-bot/releases/tag/v1.0.0

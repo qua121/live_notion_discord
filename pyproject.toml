@@ -58,11 +58,11 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/YOUR_USERNAME/live-stream-discord-bot"
-Documentation = "https://github.com/YOUR_USERNAME/live-stream-discord-bot#readme"
-Repository = "https://github.com/YOUR_USERNAME/live-stream-discord-bot.git"
-Issues = "https://github.com/YOUR_USERNAME/live-stream-discord-bot/issues"
-Changelog = "https://github.com/YOUR_USERNAME/live-stream-discord-bot/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/qua121/live_notion_discord"
+Documentation = "https://github.com/qua121/live_notion_discord#readme"
+Repository = "https://github.com/qua121/live_notion_discord.git"
+Issues = "https://github.com/qua121/live_notion_discord/issues"
+Changelog = "https://github.com/qua121/live_notion_discord/blob/main/CHANGELOG.md"
 
 [project.scripts]
 youtube-monitor = "main:main"
