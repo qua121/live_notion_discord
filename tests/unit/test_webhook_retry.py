@@ -1,6 +1,8 @@
 """一部の通知先だけ失敗したときの送り直しのテスト（requests.post はモック、通信なし）"""
 
 import json
+import socket
+import threading
 from datetime import datetime
 from unittest.mock import Mock, patch
 
@@ -63,11 +65,48 @@ def cycle(state_file):
     return _cycle
 
 
-@pytest.mark.parametrize("error", [429, 500, requests.Timeout("timeout")])
+@pytest.mark.parametrize("error", [429, 500, requests.ConnectTimeout("timeout")])
 def test_only_failed_webhook_is_retried(cycle, error):
     assert cycle({"222": error}) == [("111", "v1"), ("222", "v1")]
     assert cycle({}) == [("222", "v1")]
     assert cycle({}) == []
+
+
+def test_no_answer_after_sending_is_not_retried(cycle, caplog):
+    """送ったあとの時間切れは、届いているかもしれない。送り直すと @everyone が繰り返される"""
+    assert cycle({"222": requests.ReadTimeout("timeout")}) == [("111", "v1"), ("222", "v1")]
+    assert cycle({}) == []
+    assert "届いた可能性がある" in caplog.text
+
+
+@pytest.mark.parametrize("answers", [False, True])
+def test_real_connection_errors(answers):
+    """接続できなければ失敗、受け取ったあとに切れたら届いた可能性がある、と見分ける"""
+    server = socket.create_server(("127.0.0.1", 0))
+    url = f"http://127.0.0.1:{server.getsockname()[1]}/api/webhooks/1/token"
+
+    def read_and_close():
+        connection, _ = server.accept()
+        with connection:
+            connection.recv(65536)
+
+    if answers:
+        thread = threading.Thread(target=read_and_close)
+        thread.start()
+    else:
+        server.close()
+    channel = Mock(webhooks=[Mock(url=url, mention="")])
+    channel.name = "配信者"
+    stream = Stream("v1", "v1", None, datetime(2026, 1, 1), StreamStatus.LIVE)
+
+    with patch.dict("os.environ", {"NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}):
+        if answers:
+            assert DiscordNotificationGateway().notify_stream_start(channel, stream) == []
+            thread.join()
+            server.close()
+        else:
+            with pytest.raises(NotificationError):
+                DiscordNotificationGateway().notify_stream_start(channel, stream)
 
 
 def test_temporary_failure_is_retried_while_live(cycle):
