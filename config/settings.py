@@ -16,6 +16,29 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_CHECK_INTERVAL = 300  # 秒
 MIN_CHECK_INTERVAL = 60  # 秒
+DEFAULT_COLOR = 16711680  # 赤
+MAX_COLOR = 0xFFFFFF
+
+
+def _require_object(value: Any, label: str) -> Dict[str, Any]:
+    """valueが辞書であることを確かめて返す"""
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} は {{ }} で囲んで設定してください")
+    return value
+
+
+def _require_list(value: Any, label: str) -> List[Any]:
+    """valueがリストであることを確かめて返す"""
+    if not isinstance(value, list):
+        raise ValueError(f"{label} は [ ] で囲んで設定してください")
+    return value
+
+
+def _require_string(value: Any, label: str) -> str:
+    """valueが文字列であることを確かめて返す"""
+    if not isinstance(value, str):
+        raise ValueError(f"{label} は文字列で設定してください")
+    return value
 
 
 @dataclass
@@ -58,12 +81,10 @@ class Settings:
 
         # 環境変数取得
         youtube_api_key = os.getenv("YOUTUBE_API_KEY")
-        discord_webhook_url = os.getenv("DISCORD_WEBHOOK_URL")
+        discord_webhook_url = os.getenv("DISCORD_WEBHOOK_URL") or ""
 
         if not youtube_api_key:
             raise ValueError("YOUTUBE_API_KEY が設定されていません")
-        if not discord_webhook_url:
-            raise ValueError("DISCORD_WEBHOOK_URL が設定されていません")
 
         # config.json読み込み
         config_file = Path(config_path)
@@ -75,7 +96,7 @@ class Settings:
             )
 
         with open(config_file, "r", encoding="utf-8") as f:
-            config_data = json.load(f)
+            config_data = _require_object(json.load(f), "config.json の全体")
 
         # チャンネルリスト作成（新旧両形式サポート）
         channels = cls._load_channels(config_data, discord_webhook_url)
@@ -83,7 +104,7 @@ class Settings:
         if not channels:
             raise ValueError("監視対象チャンネルが設定されていません")
 
-        notification = config_data.get("notification", {})
+        notification = _require_object(config_data.get("notification", {}), "notification")
         if notification.get("include_end_notification"):
             logger.warning("include_end_notification は未対応のため、配信終了の通知は送られません")
 
@@ -92,9 +113,9 @@ class Settings:
             discord_webhook_url=discord_webhook_url,
             check_interval=cls._parse_check_interval(config_data),
             channels=channels,
-            notification_color=notification.get("color", 16711680),
-            show_thumbnail=notification.get("show_thumbnail", True),
-            log_level=config_data.get("log_level", "INFO"),
+            notification_color=cls._parse_color(notification),
+            show_thumbnail=cls._parse_show_thumbnail(notification),
+            log_level=cls._parse_log_level(config_data),
         )
 
     @staticmethod
@@ -115,8 +136,41 @@ class Settings:
         return value
 
     @staticmethod
+    def _parse_color(notification: Dict[str, Any]) -> int:
+        """埋め込みの色を取り出す（整数でない、または範囲外ならValueError）"""
+        value = notification.get("color", DEFAULT_COLOR)
+        # boolはintの一種なので除く
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= MAX_COLOR:
+            raise ValueError(
+                f"notification.color は 0 から {MAX_COLOR} までの整数で設定してください: {value!r}"
+            )
+        return value
+
+    @staticmethod
+    def _parse_show_thumbnail(notification: Dict[str, Any]) -> bool:
+        """サムネイルを付けるかを取り出す（真偽値でなければValueError）"""
+        value = notification.get("show_thumbnail", True)
+        if not isinstance(value, bool):
+            raise ValueError(
+                f'notification.show_thumbnail は true か false で（" で囲まずに）'
+                f"設定してください: {value!r}"
+            )
+        return value
+
+    @staticmethod
+    def _parse_log_level(config_data: Dict[str, Any]) -> str:
+        """ログレベルを取り出す（大文字と小文字は区別しない。loggingにない名前ならValueError）"""
+        value = config_data.get("log_level", "INFO")
+        if not isinstance(value, str) or not isinstance(logging.getLevelName(value.upper()), int):
+            raise ValueError(
+                "log_level は DEBUG、INFO、WARNING、ERROR、CRITICAL のどれかで"
+                f"設定してください: {value!r}"
+            )
+        return value
+
+    @staticmethod
     def _parse_webhooks(
-        channel_data: Dict[str, Any], default_webhook_url: str
+        channel_data: Dict[str, Any], default_webhook_url: str, label: str = "channels[]"
     ) -> List[WebhookConfig]:
         """
         チャンネル設定からWebhook設定リストを解析する
@@ -140,19 +194,29 @@ class Settings:
         Args:
             channel_data: チャンネル設定の辞書
             default_webhook_url: 環境変数のDISCORD_WEBHOOK_URL
+            label: エラーに示す、チャンネル設定の位置
 
         Returns:
             WebhookConfigのリスト
+
+        Raises:
+            ValueError: 設定が不正な場合、または必要な環境変数がない場合
         """
         # 新形式: webhooksフィールドがある場合
         if "webhooks" in channel_data:
-            return [
-                WebhookConfig(url=webhook_data["url"], mention=webhook_data.get("mention", ""))
-                for webhook_data in channel_data["webhooks"]
-            ]
+            webhooks = []
+            entries = _require_list(channel_data["webhooks"], f"{label}.webhooks")
+            for i, webhook_data in enumerate(entries):
+                webhook_label = f"{label}.webhooks[{i}]"
+                _require_object(webhook_data, webhook_label)
+                url = _require_string(webhook_data.get("url"), f"{webhook_label}.url")
+                webhooks.append(WebhookConfig(url=url, mention=webhook_data.get("mention", "")))
+            return webhooks
 
         # 旧形式: mentionフィールドのみの場合
         # 環境変数のDISCORD_WEBHOOK_URLを使用して自動変換
+        if not default_webhook_url:
+            raise ValueError("DISCORD_WEBHOOK_URL が設定されていません")
         logger.warning(
             f"チャンネル '{channel_data.get('name', channel_data['id'])}' は旧形式の設定を使用しています。"
             f"新形式への移行を推奨します。詳細はREADME.mdを参照してください。"
@@ -181,10 +245,17 @@ class Settings:
 
         # 同じIDが複数回定義されている場合は最後の定義を使う
         definitions: Dict[str, _ChannelDefinition] = {}
-        for channel_data in config_data.get("channels", []):
-            channel_id = channel_data["id"]
+        for i, channel_data in enumerate(
+            _require_list(config_data.get("channels", []), "channels")
+        ):
+            label = f"channels[{i}]"
+            _require_object(channel_data, label)
+            channel_id = _require_string(channel_data.get("id"), f"{label}.id")
             definitions[channel_id] = cls._parse_channel(
-                channel_data, default_webhook_url, has_webhooks_section="webhooks" in config_data
+                channel_data,
+                default_webhook_url,
+                has_webhooks_section="webhooks" in config_data,
+                label=label,
             )
 
         cls._merge_section_webhooks(definitions, section_webhooks)
@@ -213,8 +284,8 @@ class Settings:
             return webhooks_by_channel
 
         logger.info("Webhook中心設定を検出")
-        for webhook_entry in config_data["webhooks"]:
-            cls._validate_webhook_entry(webhook_entry)
+        for i, webhook_entry in enumerate(_require_list(config_data["webhooks"], "webhooks")):
+            cls._validate_webhook_entry(webhook_entry, f"webhooks[{i}]")
 
             url = webhook_entry["url"]
             name = webhook_entry.get("name", "")
@@ -237,7 +308,11 @@ class Settings:
 
     @classmethod
     def _parse_channel(
-        cls, channel_data: Dict[str, Any], default_webhook_url: str, has_webhooks_section: bool
+        cls,
+        channel_data: Dict[str, Any],
+        default_webhook_url: str,
+        has_webhooks_section: bool,
+        label: str,
     ) -> _ChannelDefinition:
         """
         channels セクションの1件を解析する
@@ -249,12 +324,13 @@ class Settings:
             channel_data: チャンネル設定の辞書
             default_webhook_url: 環境変数のDISCORD_WEBHOOK_URL
             has_webhooks_section: 上位の webhooks セクションがあるか
+            label: エラーに示す、チャンネル設定の位置
         """
         name = channel_data.get("name", channel_data["id"])
 
         webhooks: List[WebhookConfig] = []
         if "webhooks" in channel_data or "mention" in channel_data or not has_webhooks_section:
-            webhooks = cls._parse_webhooks(channel_data, default_webhook_url)
+            webhooks = cls._parse_webhooks(channel_data, default_webhook_url, label)
 
         return _ChannelDefinition(
             name=name, webhooks=webhooks, mention=channel_data.get("mention", "")
@@ -314,24 +390,29 @@ class Settings:
         return channel
 
     @staticmethod
-    def _validate_webhook_entry(webhook_entry: Dict[str, Any]) -> None:
+    def _validate_webhook_entry(webhook_entry: Any, label: str) -> None:
         """
         新形式のwebhook設定をバリデーション
 
         Args:
             webhook_entry: webhooksセクションの各エントリ
+            label: エラーに示す、エントリの位置
 
         Raises:
             ValueError: 設定が不正な場合
         """
+        _require_object(webhook_entry, label)
         if "url" not in webhook_entry:
             raise ValueError("webhooks セクションの各エントリには 'url' が必要です")
+        _require_string(webhook_entry["url"], f"{label}.url")
 
         if "channels" not in webhook_entry:
             problem = "webhooks セクションの各エントリには 'channels' が必要です"
         elif not isinstance(webhook_entry["channels"], list):
             problem = "webhooks.channels は配列である必要があります"
         else:
+            for i, channel_id in enumerate(webhook_entry["channels"]):
+                _require_string(channel_id, f"{label}.channels[{i}]")
             return
 
         webhook_name = webhook_entry.get("name", webhook_entry["url"][:50] + "...")
