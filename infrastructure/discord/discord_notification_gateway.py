@@ -9,7 +9,7 @@ import requests
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from urllib3.exceptions import ProtocolError
+from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
@@ -128,10 +128,15 @@ class DiscordNotificationGateway(NotificationGateway):
 
     @staticmethod
     def _may_be_delivered(error: requests.RequestException) -> bool:
-        """送ったあとの時間切れか切断か。接続できなかった場合は、届いていない"""
+        """送ったあとの時間切れか切断か。接続できなかった場合は、届いていない
+
+        TLSの接続中の無応答などは、例外からは区別できないので、届いた可能性があるとみなす。
+        """
         # 接続後の切断は、urllib3のProtocolErrorを包んだConnectionErrorになる
         cause = error.args[0] if error.args else None
-        return isinstance(error, requests.ReadTimeout) or isinstance(cause, ProtocolError)
+        return isinstance(error, requests.ReadTimeout) or isinstance(
+            cause, (ProtocolError, ReadTimeoutError)
+        )
 
     @classmethod
     def _get_retry_after(cls, response: requests.Response) -> Optional[float]:

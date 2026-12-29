@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 import requests
+from urllib3.exceptions import ReadTimeoutError
 
 from application.services.stream_change_detector import StreamChangeDetector
 from application.use_cases.monitor_streams_use_case import MonitorStreamsUseCase
@@ -72,9 +73,17 @@ def test_only_failed_webhook_is_retried(cycle, error):
     assert cycle({}) == []
 
 
-def test_no_answer_after_sending_is_not_retried(cycle, caplog):
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.ReadTimeout("timeout"),
+        # 応答の本文を待つ間の時間切れ
+        requests.ConnectionError(ReadTimeoutError(Mock(), "/", "timeout")),
+    ],
+)
+def test_no_answer_after_sending_is_not_retried(cycle, caplog, error):
     """送ったあとの時間切れは、届いているかもしれない。送り直すと @everyone が繰り返される"""
-    assert cycle({"222": requests.ReadTimeout("timeout")}) == [("111", "v1"), ("222", "v1")]
+    assert cycle({"222": error}) == [("111", "v1"), ("222", "v1")]
     assert cycle({}) == []
     assert "届いた可能性がある" in caplog.text
 
