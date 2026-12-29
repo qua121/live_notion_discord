@@ -4,9 +4,10 @@ import pytest
 import signal
 import time
 from unittest.mock import Mock, patch
-from threading import Thread
+from threading import Thread, Timer
 
 from presentation.cli.monitor_controller import MonitorController
+from domain.repositories.stream_repository import QuotaExceededError
 from application.use_cases.monitor_streams_use_case import MonitorStreamsUseCase
 
 
@@ -132,6 +133,24 @@ class TestMonitorControllerShutdown:
             controller.start()
 
         assert mock_use_case.execute.call_count == 1
+
+    def test_quota_wait_stops_within_seconds(self, controller):
+        """クォータの回復待ちの途中でも、合図から数秒で終わる"""
+        Timer(0.5, controller._handle_shutdown, (None, None)).start()
+
+        start_time = time.time()
+        controller._handle_quota_exceeded(QuotaExceededError("クォータ超過", 7200))
+
+        assert time.time() - start_time < 3
+
+    def test_progress_is_logged_every_10_minutes(self, controller, caplog):
+        with patch("time.sleep"), caplog.at_level("INFO"):
+            controller._wait_with_interrupt_check(1500)
+
+        assert caplog.messages == [
+            "残り待機時間: 約0時間20分",
+            "残り待機時間: 約0時間10分",
+        ]
 
     def test_shutdown_signal_sets_running_false(self, controller):
         """_handle_shutdown()が_runningをFalseに設定"""

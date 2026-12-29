@@ -25,7 +25,7 @@ from domain.repositories.notification_gateway import (
 from domain.repositories.state_repository import StateRepository
 from domain.value_objects.webhook_config import WebhookConfig
 from application.services.stream_change_detector import StreamChangeDetector
-from application.dto.stream_state_dto import StreamStateDto
+from domain.entities.stream_state import StreamState
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +142,7 @@ class MonitorStreamsUseCase:
             return
 
         # 終わった配信のIDは、ここで一覧から外れる
-        new_state = StreamStateDto(
+        new_state = StreamState(
             is_live=bool(streams or notified_video_ids),
             notified_video_ids=notified_video_ids,
             last_checked=datetime.now(),

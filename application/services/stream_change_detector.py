@@ -8,14 +8,14 @@
 
 from typing import Optional
 from domain.entities.stream import Stream
-from application.dto.stream_state_dto import StreamStateDto
+from domain.entities.stream_state import StreamState
 
 
 class StreamChangeDetector:
     """配信状態の変化を検出するサービス"""
 
     def is_stream_started(
-        self, previous_state: Optional[StreamStateDto], current_stream: Optional[Stream]
+        self, previous_state: Optional[StreamState], current_stream: Optional[Stream]
     ) -> bool:
         """
         配信が開始されたかどうかを判定
@@ -43,7 +43,7 @@ class StreamChangeDetector:
         return current_stream.video_id not in previous_state.notified_video_ids
 
     def is_stream_ended(
-        self, previous_state: Optional[StreamStateDto], current_stream: Optional[Stream]
+        self, previous_state: Optional[StreamState], current_stream: Optional[Stream]
     ) -> bool:
         """
         配信が終了したかどうかを判定

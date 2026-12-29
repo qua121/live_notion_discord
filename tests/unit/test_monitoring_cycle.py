@@ -324,7 +324,8 @@ class TestControllerLoop:
 
     def test_quota_exceeded_waits_until_reset(self, run_loop):
         sleeps, messages = run_loop(make_quota_error(7384))
-        assert sleeps == [60, 60, 60]
+        # Ctrl+Cがすぐ効くよう、1秒ずつ待つ
+        assert sleeps == [1, 1, 1]
         assert messages[-3:] == [
             "YouTube APIクォータ超過: クォータ超過。割り当てが戻るまで7384秒待機が必要です",
             "JST 16:26まで待機します（約2時間3分）...",
@@ -332,14 +333,14 @@ class TestControllerLoop:
         ]
 
     def test_quota_wait_progress_and_resume(self, run_loop):
-        # 130秒 = 60 + 60 + 10。3回目のsleepで停止するため再開ログは出ない
-        sleeps, messages = run_loop(make_quota_error(130))
-        assert sleeps == [60, 60, 10]
+        # 3回目のsleepで停止するため再開ログは出ない
+        sleeps, messages = run_loop(make_quota_error(3))
+        assert sleeps == [1, 1, 1]
         assert "待機完了。監視を再開します..." not in messages
 
         # 2回で待ち終われば再開ログが出て、次の周期に入る
-        sleeps, messages = run_loop(make_quota_error(61))
-        assert sleeps[:2] == [60, 1]
+        sleeps, messages = run_loop(make_quota_error(2))
+        assert sleeps[:2] == [1, 1]
         assert "待機完了。監視を再開します..." in messages
 
     def test_quota_exceeded_with_zero_wait(self, run_loop):

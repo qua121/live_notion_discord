@@ -1,4 +1,4 @@
-"""配信状態データ転送オブジェクト"""
+"""チャンネルごとに保存する、通知の状態"""
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -6,8 +6,8 @@ from typing import Dict, List, Optional
 
 
 @dataclass
-class StreamStateDto:
-    """配信状態を表すDTO（レイヤー間のデータ転送用）"""
+class StreamState:
+    """1チャンネル分の配信と通知の状態"""
 
     is_live: bool
     notified_video_ids: List[str]  # 開始を通知済みで、終わったと分かっていない動画のID
@@ -29,7 +29,7 @@ class StreamStateDto:
         return data
 
     @classmethod
-    def from_dict(cls, data: dict) -> "StreamStateDto":
+    def from_dict(cls, data: dict) -> "StreamState":
         """辞書形式から復元（JSON読み込み用）"""
         if "notified_video_ids" in data:
             notified_video_ids = data["notified_video_ids"]

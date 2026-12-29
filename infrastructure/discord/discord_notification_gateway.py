@@ -4,9 +4,10 @@ NotificationGatewayインターフェースの具象実装
 """
 
 import logging
+import time
 import requests
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
@@ -25,6 +26,9 @@ class _RejectedError(NotificationError):
 
 class DiscordNotificationGateway(NotificationGateway):
     """Discord Webhookを使用した通知送信の実装"""
+
+    # 送信の制限（429）で、その場で待って送り直す秒数の上限。長ければ次のチェックに任せる
+    MAX_RETRY_AFTER = 5
 
     def __init__(self, color: int = 16711680, show_thumbnail: bool = True):
         """
@@ -92,6 +96,12 @@ class DiscordNotificationGateway(NotificationGateway):
             payload: Dict[str, Any] = {"content": mention, "embeds": [embed]}
             response = requests.post(webhook_url, json=payload, timeout=10)
 
+            retry_after = self._get_retry_after(response)
+            if retry_after is not None:
+                logger.info(f"Discordの送信の制限のため、{retry_after}秒後に送り直します")
+                time.sleep(retry_after)
+                response = requests.post(webhook_url, json=payload, timeout=10)
+
             status = response.status_code
             if status != 204:
                 # 408と429以外の400番台は、同じ内容を送り直しても成功しない
@@ -101,6 +111,17 @@ class DiscordNotificationGateway(NotificationGateway):
 
         except requests.RequestException as e:
             raise NotificationError(f"通知送信失敗: {e}") from e
+
+    @classmethod
+    def _get_retry_after(cls, response: requests.Response) -> Optional[float]:
+        """その場で送り直すまでの秒数。送り直さない場合はNone"""
+        if response.status_code != 429:
+            return None
+        try:
+            seconds = float(response.headers.get("Retry-After", ""))
+        except ValueError:
+            return None
+        return seconds if 0 <= seconds <= cls.MAX_RETRY_AFTER else None
 
     def _create_embed(self, channel: Channel, stream: Stream) -> dict:
         """埋め込み（Embed）を作成"""
@@ -112,6 +133,6 @@ class DiscordNotificationGateway(NotificationGateway):
             "timestamp": datetime.utcnow().isoformat(),
             "footer": {"text": "YouTube Live"},
         }
-        if self._show_thumbnail:
+        if self._show_thumbnail and stream.thumbnail_url:
             embed["image"] = {"url": stream.thumbnail_url}
         return embed

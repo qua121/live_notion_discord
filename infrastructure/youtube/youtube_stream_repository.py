@@ -277,10 +277,15 @@ class YouTubeStreamRepository(StreamRepository):
             video.get("liveStreamingDetails", {}).get("actualStartTime") or snippet["publishedAt"]
         )
 
+        # high がない動画もあるため、ほかのサイズも探す。なければ画像なしで通知する
+        thumbnails = snippet.get("thumbnails", {})
+        sizes = ("high", "standard", "maxres", "medium", "default")
+        thumbnail_url = next((thumbnails[s]["url"] for s in sizes if s in thumbnails), "")
+
         return Stream(
             video_id=video_id,
             title=title,
-            thumbnail_url=snippet["thumbnails"]["high"]["url"],
+            thumbnail_url=thumbnail_url,
             started_at=datetime.fromisoformat(started_at.replace("Z", "+00:00")),
             status=StreamStatus.LIVE,
         )

@@ -124,7 +124,7 @@ class MonitorController:
         )
         logger.info("待機中はCtrl+Cで中断できます")
 
-        # 待機（1分ごとに終了フラグを確認）
+        # 待機（1秒ごとに終了フラグを確認）
         self._wait_with_interrupt_check(error.wait_seconds)
 
         if self._running:
@@ -136,14 +136,14 @@ class MonitorController:
         return f"約{seconds // 3600}時間{(seconds % 3600) // 60}分"
 
     def _wait_with_interrupt_check(
-        self, total_seconds: int, check_interval: int = 60, show_progress: bool = True
+        self, total_seconds: int, check_interval: int = 1, show_progress: bool = True
     ) -> None:
         """
         指定秒数待機（定期的に終了フラグをチェック）
 
         Args:
             total_seconds: 待機秒数
-            check_interval: チェック間隔（秒）デフォルト60秒
+            check_interval: チェック間隔（秒）デフォルト1秒
             show_progress: 進捗ログを表示するか（長時間待機用）
         """
         remaining = total_seconds

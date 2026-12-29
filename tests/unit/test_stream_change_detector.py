@@ -4,7 +4,7 @@ from datetime import datetime
 
 from domain.entities.stream import Stream
 from domain.value_objects.stream_status import StreamStatus
-from application.dto.stream_state_dto import StreamStateDto
+from domain.entities.stream_state import StreamState
 from application.services.stream_change_detector import StreamChangeDetector
 
 
@@ -31,7 +31,7 @@ class TestStreamChangeDetector:
 
     def test_is_stream_started_前回未配信で今回配信中(self):
         """前回未配信、今回配信中の場合、配信開始と判定"""
-        previous_state = StreamStateDto(
+        previous_state = StreamState(
             is_live=False, notified_video_ids=[], last_checked=datetime.now(), last_notified=None
         )
         current_stream = Stream(
@@ -48,7 +48,7 @@ class TestStreamChangeDetector:
 
     def test_is_stream_started_配信継続中(self):
         """前回も今回も同じ配信中の場合、配信開始ではない"""
-        previous_state = StreamStateDto(
+        previous_state = StreamState(
             is_live=True,
             notified_video_ids=["test123"],
             last_checked=datetime.now(),
@@ -68,7 +68,7 @@ class TestStreamChangeDetector:
 
     def test_is_stream_started_video_id変化(self):
         """前回と異なるvideo_idの場合、新しい配信開始と判定"""
-        previous_state = StreamStateDto(
+        previous_state = StreamState(
             is_live=True,
             notified_video_ids=["old123"],
             last_checked=datetime.now(),
@@ -88,7 +88,7 @@ class TestStreamChangeDetector:
 
     def test_is_stream_started_配信なし(self):
         """現在配信していない場合、配信開始ではない"""
-        previous_state = StreamStateDto(
+        previous_state = StreamState(
             is_live=False, notified_video_ids=[], last_checked=datetime.now(), last_notified=None
         )
 
@@ -98,7 +98,7 @@ class TestStreamChangeDetector:
 
     def test_is_stream_ended_配信終了(self):
         """前回配信中で今回未配信の場合、配信終了と判定"""
-        previous_state = StreamStateDto(
+        previous_state = StreamState(
             is_live=True,
             notified_video_ids=["test123"],
             last_checked=datetime.now(),
@@ -111,7 +111,7 @@ class TestStreamChangeDetector:
 
     def test_is_stream_ended_配信継続中(self):
         """前回も今回も配信中の場合、配信終了ではない"""
-        previous_state = StreamStateDto(
+        previous_state = StreamState(
             is_live=True,
             notified_video_ids=["test123"],
             last_checked=datetime.now(),

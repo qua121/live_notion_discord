@@ -11,6 +11,7 @@ from application.services.stream_change_detector import StreamChangeDetector
 from application.use_cases.monitor_streams_use_case import MonitorStreamsUseCase
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
+from domain.repositories.notification_gateway import NotificationError
 from domain.repositories.stream_repository import LiveStreams
 from domain.value_objects.channel_id import ChannelId
 from domain.value_objects.stream_status import StreamStatus
@@ -165,3 +166,40 @@ def test_state_without_failures_is_not_notified_again(cycle, state_file):
     }
     state_file.write_text(json.dumps({CHANNEL_ID: old}), encoding="utf-8")
     assert cycle({}) == []
+
+
+class TestRetryAfter:
+    """Discordの送信の制限（429）で、待つ時間が短ければその場で1回だけ送り直す"""
+
+    @staticmethod
+    def send(responses):
+        """1件通知し、(送信回数, 待った秒数, 失敗したか) を返す"""
+        stream = Stream("v1", "配信", "", datetime(2026, 1, 1), StreamStatus.LIVE)
+        channel = Channel(ChannelId(CHANNEL_ID), "配信者", [A])
+        with (
+            patch("requests.post", side_effect=responses) as post,
+            patch("infrastructure.discord.discord_notification_gateway.time.sleep") as sleep,
+        ):
+            try:
+                DiscordNotificationGateway().notify_stream_start(channel, stream)
+                is_failed = False
+            except NotificationError:
+                is_failed = True
+        return post.call_count, [c.args[0] for c in sleep.call_args_list], is_failed
+
+    @staticmethod
+    def limited(retry_after=None):
+        headers = {} if retry_after is None else {"Retry-After": retry_after}
+        return Mock(status_code=429, text="limited", headers=headers)
+
+    @pytest.mark.parametrize("retry_after, seconds", [("1", 1), ("0.5", 0.5), ("5", 5)])
+    def test_retries_after_short_wait(self, retry_after, seconds):
+        responses = [self.limited(retry_after), Mock(status_code=204)]
+        assert self.send(responses) == (2, [seconds], False)
+
+    def test_retries_only_once(self):
+        assert self.send([self.limited("1"), self.limited("1")]) == (2, [1], True)
+
+    @pytest.mark.parametrize("retry_after", [None, "6", "3600", "-1", "nan", "soon"])
+    def test_leaves_long_or_unknown_wait_to_next_check(self, retry_after):
+        assert self.send([self.limited(retry_after)]) == (1, [], True)
