@@ -78,7 +78,7 @@ class TestUseCaseStateTransitions:
 
     @pytest.fixture
     def gateway(self):
-        return Mock()
+        return Mock(notify_stream_start=Mock(return_value=[]))
 
     @pytest.fixture
     def run(self, state_file, stream_repo, gateway):
@@ -182,7 +182,7 @@ class TestUseCaseStateTransitions:
     def test_only_failed_notification_is_retried(self, run, gateway):
         """同時に始まった配信の片方だけ通知に失敗したら、次回はその配信だけ通知する"""
         streams = [make_stream("v2", 2), make_stream("v1", 1)]
-        gateway.notify_stream_start.side_effect = [RuntimeError("NG"), None]
+        gateway.notify_stream_start.side_effect = [RuntimeError("NG"), []]
         assert run(3, [streams]) == self.state(["v2"], 3, 3)
 
         gateway.notify_stream_start.side_effect = None

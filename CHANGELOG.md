@@ -14,6 +14,7 @@
 - 未対応の `include_end_notification` を設定例から削除し、`true` にすると警告を表示
 
 ### Fixed
+- 複数のWebhookの一部だけ失敗したとき、失敗した通知先だけに次のチェックで送り直すように修正。これまでは二度と届きませんでした。削除されたWebhookなどに3回拒否されたら、その配信の通知はあきらめます
 - `notification.show_thumbnail` を `false` にすると、通知にサムネイル画像を付けないように修正
 - `data/state.json` の保存中に止まっても、前の状態を失わないように修正。失うと、配信中の開始通知がもう一度送られていました
 - `data/state.json` が読めないときは、上書きする前に `data/state.json.broken` に控えを残すように修正

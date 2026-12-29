@@ -6,19 +6,21 @@ NotificationGatewayインターフェースの具象実装
 import logging
 import requests
 from datetime import datetime
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
-from domain.repositories.notification_gateway import NotificationGateway
+from domain.repositories.notification_gateway import (
+    NotificationError,
+    NotificationGateway,
+    WebhookFailure,
+)
 
 logger = logging.getLogger(__name__)
 
 
-class NotificationError(Exception):
-    """通知送信エラー"""
-
-    pass
+class _RejectedError(NotificationError):
+    """送り直しても成功しない見込みのエラー（Webhookの削除など）"""
 
 
 class DiscordNotificationGateway(NotificationGateway):
@@ -33,20 +35,20 @@ class DiscordNotificationGateway(NotificationGateway):
         self._color = color
         self._show_thumbnail = show_thumbnail
 
-    def notify_stream_start(self, channel: Channel, stream: Stream) -> None:
+    def notify_stream_start(self, channel: Channel, stream: Stream) -> List[WebhookFailure]:
         """
         配信開始通知を複数のDiscord Webhookに送信
 
         複数のwebhookが設定されている場合、全てに送信を試みる。
-        - 1つでも成功すれば通知成功とみなす
-        - 全て失敗した場合のみNotificationErrorを投げる
+        - 一部だけ失敗した場合は、失敗したWebhookを返す
+        - 全て失敗した場合はNotificationErrorを投げる
         """
         if not channel.webhooks:
             raise NotificationError(f"チャンネル '{channel.name}' にWebhookが設定されていません")
 
         embed = self._create_embed(channel, stream)
-        success_count = 0
-        failures = []
+        failures: List[WebhookFailure] = []
+        details = ""
 
         logger.info(f"Discord通知送信開始: {channel.name} (Webhook数: {len(channel.webhooks)})")
 
@@ -54,11 +56,13 @@ class DiscordNotificationGateway(NotificationGateway):
             short_url = f"{webhook_config.url[:50]}..."
             try:
                 self._send_to_webhook(webhook_config.url, webhook_config.mention, embed)
-                success_count += 1
                 logger.info(f"Discord通知送信成功: {channel.name} -> {short_url}")
             except Exception as e:
-                failures.append(f"  - {short_url}: {e}\n")
+                failures.append(WebhookFailure(webhook_config, isinstance(e, _RejectedError)))
+                details += f"  - {short_url}: {e}\n"
                 logger.warning(f"Discord通知送信失敗: {channel.name} -> {short_url} - {e}")
+
+        success_count = len(channel.webhooks) - len(failures)
 
         # 結果のサマリーをログ出力
         logger.info(
@@ -68,8 +72,9 @@ class DiscordNotificationGateway(NotificationGateway):
         # 全て失敗した場合のみエラーを投げる
         if success_count == 0:
             raise NotificationError(
-                f"全てのWebhookへの送信に失敗: {channel.name}\n" + "".join(failures)
+                f"全てのWebhookへの送信に失敗: {channel.name}\n{details}", failures
             )
+        return failures
 
     def _send_to_webhook(self, webhook_url: str, mention: str, embed: dict) -> None:
         """
@@ -87,10 +92,12 @@ class DiscordNotificationGateway(NotificationGateway):
             payload: Dict[str, Any] = {"content": mention, "embeds": [embed]}
             response = requests.post(webhook_url, json=payload, timeout=10)
 
-            if response.status_code != 204:
-                raise NotificationError(
-                    f"Discord API エラー: status={response.status_code}, body={response.text}"
-                )
+            status = response.status_code
+            if status != 204:
+                # 408と429以外の400番台は、同じ内容を送り直しても成功しない
+                is_rejected = 400 <= status < 500 and status not in (408, 429)
+                error_type = _RejectedError if is_rejected else NotificationError
+                raise error_type(f"Discord API エラー: status={status}, body={response.text}")
 
         except requests.RequestException as e:
             raise NotificationError(f"通知送信失敗: {e}") from e
