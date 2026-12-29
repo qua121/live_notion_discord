@@ -28,7 +28,7 @@ Live Stream Discord Botへのコントリビューションに興味を持って
 
 ### バグ報告
 
-バグを見つけた場合は、[GitHub Issues](https://github.com/YOUR_USERNAME/live-stream-discord-bot/issues) で報告してください。
+バグを見つけた場合は、[GitHub Issues](https://github.com/qua121/live_notion_discord/issues) で報告してください。
 
 報告時には以下の情報を含めてください:
 
@@ -63,15 +63,15 @@ GitHub上でこのリポジトリをフォークしてください。
 ### 2. ローカルにクローン
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/live-stream-discord-bot.git
-cd live-stream-discord-bot
+git clone https://github.com/YOUR_USERNAME/live_notion_discord.git
+cd live_notion_discord
 ```
 
 ### 3. リモートの設定
 
 ```bash
 # オリジナルリポジトリを upstream として追加
-git remote add upstream https://github.com/ORIGINAL_OWNER/live-stream-discord-bot.git
+git remote add upstream https://github.com/qua121/live_notion_discord.git
 git remote -v
 ```
 

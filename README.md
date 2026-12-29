@@ -111,8 +111,8 @@ python main.py
 ### 1. リポジトリのクローン
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/live-stream-discord-bot.git
-cd live-stream-discord-bot
+git clone https://github.com/qua121/live_notion_discord.git
+cd live_notion_discord
 ```
 
 ### 2. 依存関係のインストール
@@ -419,7 +419,7 @@ YouTube APIキーとDiscord Webhookのトークンは、ログでは `***` に�
 1. タスクスケジューラを起動
 2. **基本タスクの作成**
 3. トリガー: **システム起動時**
-4. 操作: プログラムは `python`、引数は `main.py`、**開始（オプション）** は `C:\path\to\live-stream-discord-bot`（指定しないと設定ファイルが見つからず、起動できません）
+4. 操作: プログラムは `python`、引数は `main.py`、**開始（オプション）** は `C:\path\to\live_notion_discord`（指定しないと設定ファイルが見つからず、起動できません）
 
 #### Linux/Mac: systemd
 
@@ -433,7 +433,7 @@ After=network.target
 [Service]
 Type=simple
 User=your_user
-WorkingDirectory=/path/to/live-stream-discord-bot
+WorkingDirectory=/path/to/live_notion_discord
 ExecStart=/usr/bin/python3 main.py
 Restart=always
 RestartSec=10
@@ -513,7 +513,7 @@ search.list(eventType='live')
 ### ディレクトリ構造
 
 ```
-live-stream-discord-bot/
+live_notion_discord/
 ├── domain/              # ドメイン層（エンティティ、インターフェース）
 │   ├── entities/        # ビジネスオブジェクト
 │   ├── value_objects/   # 値オブジェクト
@@ -743,7 +743,7 @@ tree -I "__pycache__|*.pyc|venv|env"
 
 ## サポート
 
-問題が発生した場合は、[Issue](https://github.com/YOUR_USERNAME/live-stream-discord-bot/issues) を作成してください。
+問題が発生した場合は、[Issue](https://github.com/qua121/live_notion_discord/issues) を作成してください。
 
 ---
 
