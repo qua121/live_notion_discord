@@ -34,6 +34,10 @@ def path(tmp_path):
     return tmp_path / "data" / "state.json"
 
 
+def backup_of(path):
+    return path.with_name("state.json.broken")
+
+
 def test_saved_state_is_restored_after_restart(path):
     JsonStateRepository(str(path)).save_state(CHANNEL_A, make_state("a"))
 
@@ -61,12 +65,14 @@ def test_one_broken_entry_does_not_discard_other_channels(path):
     JsonStateRepository(str(path)).save_state(CHANNEL_A, make_state("a"))
     data = json.loads(path.read_text(encoding="utf-8"))
     data[str(CHANNEL_B)] = {"is_live": True}
-    path.write_text(json.dumps(data), encoding="utf-8")
+    content = json.dumps(data)
+    path.write_text(content, encoding="utf-8")
 
     repository = JsonStateRepository(str(path))
 
     assert repository.get_state(CHANNEL_A) == make_state("a")
     assert repository.get_state(CHANNEL_B) is None
+    assert backup_of(path).read_text(encoding="utf-8") == content
 
 
 @pytest.mark.parametrize("content", ["", '{"UCaaaa', "[]", "null"])
@@ -79,3 +85,32 @@ def test_unreadable_file_starts_empty_and_can_save(path, content):
 
     repository.save_state(CHANNEL_A, make_state("a"))
     assert JsonStateRepository(str(path)).get_state(CHANNEL_A) == make_state("a")
+    assert backup_of(path).read_text(encoding="utf-8") == content
+
+
+def test_only_latest_broken_file_is_kept(path):
+    path.parent.mkdir()
+    for content in ("{1", "{2"):
+        path.write_text(content, encoding="utf-8")
+        JsonStateRepository(str(path))
+
+    assert backup_of(path).read_text(encoding="utf-8") == "{2"
+    assert sorted(p.name for p in path.parent.iterdir()) == ["state.json", "state.json.broken"]
+
+
+def test_healthy_file_leaves_no_backup(path):
+    JsonStateRepository(str(path)).save_state(CHANNEL_A, make_state("a"))
+    JsonStateRepository(str(path)).save_state(CHANNEL_A, make_state("b"))
+
+    assert not backup_of(path).exists()
+
+
+def test_starts_even_if_backup_fails(path, caplog):
+    path.parent.mkdir()
+    path.write_text("{", encoding="utf-8")
+
+    with patch("shutil.copyfile", side_effect=OSError("disk full")):
+        repository = JsonStateRepository(str(path))
+
+    assert repository.get_state(CHANNEL_A) is None
+    assert "控えを残せませんでした" in caplog.text

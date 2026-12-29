@@ -6,6 +6,7 @@ StateRepositoryインターフェースの具象実装
 import json
 import logging
 import os
+import shutil
 from pathlib import Path
 from typing import Optional, Dict
 
@@ -60,17 +61,31 @@ class JsonStateRepository(StateRepository):
                 data = json.load(f)
 
             self._state_cache = {}
+            has_broken_entry = False
             for channel_id, state_data in data.items():
                 try:
                     self._state_cache[channel_id] = StreamStateDto.from_dict(state_data)
                 except Exception as e:
                     # 1件が壊れていても、ほかのチャンネルの状態は残す
                     logger.warning(f"状態を読み込めないため無視します: {channel_id} ({e!r})")
+                    has_broken_entry = True
+            if has_broken_entry:
+                self._keep_broken_file()
             logger.info(f"状態ファイル読み込み完了: {len(self._state_cache)}チャンネル")
 
         except Exception as e:
             logger.error(f"状態ファイル読み込みエラー: {e}", exc_info=True)
             self._state_cache = {}
+            self._keep_broken_file()
+
+    def _keep_broken_file(self) -> None:
+        """読めない状態ファイルが次の保存で消えないよう、控えを残す（最新の1つだけ）"""
+        backup_path = self._file_path.with_name(f"{self._file_path.name}.broken")
+        try:
+            shutil.copyfile(self._file_path, backup_path)
+            logger.warning(f"読めない状態ファイルの控えを残しました: {backup_path}")
+        except OSError as e:
+            logger.warning(f"読めない状態ファイルの控えを残せませんでした: {e}")
 
     def _save_to_file(self) -> None:
         """状態をファイルに保存

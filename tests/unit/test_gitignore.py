@@ -15,7 +15,15 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.mark.parametrize(
     "path",
-    ["config/.env", "config/config.json", "data/state.json", "logs/monitor.log", "logs/monitor.log.1"],
+    [
+        "config/.env",
+        "config/config.json",
+        "data/state.json",
+        "data/state.json.tmp",
+        "data/state.json.broken",
+        "logs/monitor.log",
+        "logs/monitor.log.1",
+    ],
 )
 def test_runtime_files_are_ignored(path):
     result = subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT)

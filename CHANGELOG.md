@@ -16,6 +16,7 @@
 ### Fixed
 - `notification.show_thumbnail` を `false` にすると、通知にサムネイル画像を付けないように修正
 - `data/state.json` の保存中に止まっても、前の状態を失わないように修正。失うと、配信中の開始通知がもう一度送られていました
+- `data/state.json` が読めないときは、上書きする前に `data/state.json.broken` に控えを残すように修正
 
 ### 予定されている機能
 - 英語版ドキュメント
