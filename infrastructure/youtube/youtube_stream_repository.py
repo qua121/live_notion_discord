@@ -9,8 +9,10 @@ StreamRepositoryインターフェースの具象実装
 
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 import logging
+import math
 import time
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta
+import pytz
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
@@ -20,6 +22,8 @@ from domain.repositories.stream_repository import LiveStreams, QuotaExceededErro
 from domain.value_objects.stream_status import StreamStatus
 
 logger = logging.getLogger(__name__)
+
+PACIFIC = pytz.timezone("America/Los_Angeles")
 
 
 class RepositoryError(Exception):
@@ -42,6 +46,9 @@ class YouTubeStreamRepository(StreamRepository):
     RETRY_BACKOFF_BASE = 2  # 秒
     NON_RETRYABLE_STATUSES = (400, 403, 404)
 
+    # クォータが戻るのが少し遅れたときに、次の日まで待つのを防ぐ余裕
+    QUOTA_RESET_MARGIN = timedelta(minutes=5)
+
     def __init__(self, api_key: str):
         """
         Args:
@@ -49,30 +56,21 @@ class YouTubeStreamRepository(StreamRepository):
         """
         self._youtube = build("youtube", "v3", developerKey=api_key)
 
-    @staticmethod
-    def _calculate_wait_until_jst_18() -> int:
+    @classmethod
+    def _calculate_wait_until_quota_reset(cls) -> int:
         """
-        JST 18:00までの待機時間（秒）を計算
+        クォータが戻るまでの待機時間（秒）を計算
+
+        クォータは太平洋時間の0時に戻る。日本時間では夏は16時、冬は17時。
 
         Returns:
-            JST 18:00までの秒数
+            太平洋時間の次の0時に、余裕を足した時刻までの秒数
         """
-        # 現在のJST時刻を取得
-        jst = timezone(timedelta(hours=9))
-        now_jst = datetime.now(jst)
-
-        # 今日のJST 18:00
-        today_18_jst = now_jst.replace(hour=18, minute=0, second=0, microsecond=0)
-
-        # 既に18:00を過ぎている場合は明日の18:00
-        if now_jst >= today_18_jst:
-            reset_time = today_18_jst + timedelta(days=1)
-        else:
-            reset_time = today_18_jst
-
-        # 待機時間を計算
-        wait_seconds = int((reset_time - now_jst).total_seconds())
-        return wait_seconds
+        now = datetime.now(PACIFIC)
+        # 0時を過ぎた直後にまだ戻っていなければ、同じ日の余裕の時刻まで待つ
+        day = (now - cls.QUOTA_RESET_MARGIN).date() + timedelta(days=1)
+        midnight = PACIFIC.localize(datetime(day.year, day.month, day.day))
+        return math.ceil((midnight + cls.QUOTA_RESET_MARGIN - now).total_seconds())
 
     def _retry_on_error(self, func: Callable[[], T], operation_name: str) -> T:
         """
@@ -124,13 +122,13 @@ class YouTubeStreamRepository(StreamRepository):
             RepositoryError: 400、403（権限エラーなど）、404の場合
         """
         if self._is_quota_exceeded(error):
-            wait_seconds = self._calculate_wait_until_jst_18()
+            wait_seconds = self._calculate_wait_until_quota_reset()
             logger.error(
-                f"YouTube APIクォータ超過を検出しました。JST 18:00まで待機します"
+                f"YouTube APIクォータ超過を検出しました。割り当てが戻るまで待機します"
                 f"（約{wait_seconds // 3600}時間{(wait_seconds % 3600) // 60}分）"
             )
             raise QuotaExceededError(
-                f"クォータ超過。JST 18:00まで{wait_seconds}秒待機が必要です", wait_seconds
+                f"クォータ超過。割り当てが戻るまで{wait_seconds}秒待機が必要です", wait_seconds
             )
 
         if error.resp.status in self.NON_RETRYABLE_STATUSES:

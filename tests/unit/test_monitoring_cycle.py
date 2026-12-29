@@ -59,7 +59,7 @@ def make_quota_error(wait_seconds: int) -> QuotaExceededError:
     )
     with patch("infrastructure.youtube.youtube_stream_repository.build", return_value=youtube):
         repository = YouTubeStreamRepository("dummy-key")
-    with patch.object(repository, "_calculate_wait_until_jst_18", return_value=wait_seconds):
+    with patch.object(repository, "_calculate_wait_until_quota_reset", return_value=wait_seconds):
         with pytest.raises(QuotaExceededError) as exc_info:
             repository.get_current_stream(make_channel(CHANNEL_A, "A"))
     return exc_info.value
@@ -326,8 +326,8 @@ class TestControllerLoop:
         sleeps, messages = run_loop(make_quota_error(7384))
         assert sleeps == [60, 60, 60]
         assert messages[-3:] == [
-            "YouTube APIクォータ超過: クォータ超過。JST 18:00まで7384秒待機が必要です",
-            "JST 18:00まで待機します（約2時間3分）...",
+            "YouTube APIクォータ超過: クォータ超過。割り当てが戻るまで7384秒待機が必要です",
+            "JST 16:26まで待機します（約2時間3分）...",
             "待機中はCtrl+Cで中断できます",
         ]
 
