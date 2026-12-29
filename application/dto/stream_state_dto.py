@@ -10,7 +10,7 @@ class StreamStateDto:
     """配信状態を表すDTO（レイヤー間のデータ転送用）"""
 
     is_live: bool
-    notified_video_ids: List[str]  # 配信中で、開始を通知済みの動画ID
+    notified_video_ids: List[str]  # 開始を通知済みで、終わったと分かっていない動画のID
     last_checked: datetime
     last_notified: Optional[datetime]
     # まだ届いていない通知先。動画ID → Webhook ID → 拒否された回数

@@ -464,8 +464,8 @@ search.list(eventType='live')
 
 #### 本アプリの効率的実装
 ```
-1. playlistItems.list（アップロード済み動画の最新20件取得）→ 1 unit
-2. videos.list（一括取得してlive判定）→ 1 unit
+1. playlistItems.list（アップロード済み動画の最新50件取得）→ 1 unit
+2. videos.list（通知済みの配信と合わせて50件までを一括取得し、live判定）→ 1 unit
 → 1チャンネルの1回のチェックで2 units消費
 → 5分間隔 × 24時間 = 576 units/日
 ```
