@@ -97,7 +97,7 @@ def test_real_connection_errors(answers):
         server.close()
     channel = Mock(webhooks=[Mock(url=url, mention="")])
     channel.name = "配信者"
-    stream = Stream("v1", "v1", None, datetime(2026, 1, 1), StreamStatus.LIVE)
+    stream = Stream("v1", "v1", "", datetime(2026, 1, 1), StreamStatus.LIVE)
 
     with patch.dict("os.environ", {"NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}):
         if answers:
