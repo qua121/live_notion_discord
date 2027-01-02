@@ -1,5 +1,6 @@
 """ログにAPIキーとWebhookのトークンが残らないことのテスト"""
 
+import io
 import logging
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -115,17 +116,40 @@ def test_invalid_webhook_url_error_does_not_contain_token():
     assert TOKEN not in str(error.value)
 
 
-def test_rotated_files_are_limited_and_all_outputs_are_redacted(capsys, log_file):
-    """世代の数に上限があり、古いファイルとコンソールでもトークンを伏せる"""
-    handler = next(h for h in logging.getLogger().handlers if isinstance(h, RotatingFileHandler))
-    assert (handler.maxBytes, handler.backupCount) == (10 * 1024 * 1024, 5)
+def our_handlers():
+    """setup_logging が加えた (コンソール, ファイル) のハンドラー"""
+    handlers = logging.getLogger().handlers
+    console = next(h for h in handlers if type(h) is logging.StreamHandler)
+    file = next(h for h in handlers if isinstance(h, RotatingFileHandler))
+    return console, file
 
-    handler.maxBytes = 200
+
+def test_rotated_files_are_limited_and_all_outputs_are_redacted(log_file):
+    """世代の数に上限があり、古いファイルとコンソールでもトークンを伏せる"""
+    console, file = our_handlers()
+    console.setStream(io.StringIO())
+    assert (file.maxBytes, file.backupCount) == (10 * 1024 * 1024, 5)
+
+    file.maxBytes = 200
     for _ in range(20):
         logging.getLogger("test").warning("送信先: %s", WEBHOOK_URL)
 
     files = list(log_file.parent.glob("monitor.log*"))
     assert len(files) == 6
-    for text in [path.read_text(encoding="utf-8") for path in files] + [capsys.readouterr().err]:
+    for text in [path.read_text(encoding="utf-8") for path in files] + [console.stream.getvalue()]:
         assert "/webhooks/123456789012345678/***" in text
         assert TOKEN not in text
+
+
+@pytest.mark.parametrize("args", [(WEBHOOK_URL,), ()])
+def test_failure_to_write_log_does_not_show_token(log_file, capsys, args):
+    """書き込みに失敗すると、logging が元のメッセージをコンソールに出す。そこでも伏せる"""
+    _, file = our_handlers()
+    message = "送信先: %s" if args else f"送信先: {WEBHOOK_URL} 100%"
+    with patch.object(file, "shouldRollover", side_effect=PermissionError("使用中")):
+        logging.getLogger("test").warning(message, *args)
+
+    text = capsys.readouterr().err
+    assert "--- Logging error ---" in text
+    assert "/webhooks/123456789012345678/***" in text
+    assert TOKEN not in text

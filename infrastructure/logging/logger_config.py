@@ -28,6 +28,20 @@ class RedactingFormatter(logging.Formatter):
         return redact_secrets(super().format(record))
 
 
+def _redact_record(record: logging.LogRecord) -> bool:
+    """ログの元のメッセージも伏せるフィルター
+
+    ディスクの空きがないなどで書き込みに失敗すると、logging は整形前のメッセージと引数を
+    コンソールに出す。フォーマッターだけでは、そこにトークンが残る。
+    """
+    try:
+        record.msg = redact_secrets(record.getMessage())
+        record.args = None
+    except Exception:
+        pass  # 書式の間違いは、いつもどおり logging に報告させる
+    return True
+
+
 def setup_logging(log_level: str = "INFO", log_file: str = "logs/monitor.log") -> None:
     """
     ロギングを設定
@@ -52,6 +66,7 @@ def setup_logging(log_level: str = "INFO", log_file: str = "logs/monitor.log") -
     console_handler = logging.StreamHandler()
     console_handler.setLevel(logging.INFO)
     console_handler.setFormatter(formatter)
+    console_handler.addFilter(_redact_record)
     logger.addHandler(console_handler)
 
     # ファイルハンドラー（ローテーション付き）
@@ -60,6 +75,7 @@ def setup_logging(log_level: str = "INFO", log_file: str = "logs/monitor.log") -
     )
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(formatter)
+    file_handler.addFilter(_redact_record)
     logger.addHandler(file_handler)
 
     logger.info("ロギング設定完了")

@@ -39,6 +39,7 @@
 - `config/config.json` と `config/.env` が「BOM付きのUTF-8」で保存されていても読めるように修正。Windowsのメモ帳などで付くことがあり、`config.json` は起動時のエラーになっていました
 - `config/config.json` の書き間違いを、行番号と直し方の例を付けて日本語で示すように修正
 - 起動時のエラーと設定の読み込みのログに、Webhook のURLが出ることがある問題を修正
+- ログの書き込みに失敗したときにコンソールへ出る内容でも、APIキーとWebhookのトークンを伏せるように修正
 - `data/state.json` が読めないときは、上書きする前に `data/state.json.broken` に控えを残すように修正
 
 ### 予定されている機能
