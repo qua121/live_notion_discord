@@ -11,7 +11,7 @@
 - `notification.color` に `"#FF0000"` のようなカラーコードを書けるように変更。これまでの整数も使えます
 - 起動する前に設定を確かめる `python main.py --check` を追加。監視する内容とAPIの消費の見込みを表示し、通信も通知もしません
 - 設定した通知先に、メンションなしのテストのメッセージを送る `python main.py --test-notice` を追加。送る前に確認します
-- @ハンドルやURLからチャンネルIDを調べる `python main.py --find-channel "@ハンドル"` を追加
+- @ハンドルやURLからチャンネルIDを調べる `python main.py --find-channel "@ハンドル"` を追加。調べられないときは、理由と直し方を日本語で表示します
 
 ### Removed
 - `test_notification.py` は何も送らず、案内だけを表示するように変更。`@everyone` 付きで送っていたため、代わりに `python main.py --test-notice` を使ってください
