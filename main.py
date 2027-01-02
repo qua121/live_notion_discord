@@ -10,7 +10,11 @@ import logging
 import sys
 
 from config.settings import Settings
-from infrastructure.logging.logger_config import redact_secrets, setup_logging
+from infrastructure.logging.logger_config import (
+    RedactingFormatter,
+    redact_secrets,
+    setup_logging,
+)
 
 # Domain (interfaces only - no imports from infrastructure)
 from application.use_cases.monitor_streams_use_case import MonitorStreamsUseCase
@@ -36,6 +40,9 @@ def main() -> int:
     # 出力先の文字コードにない文字（絵文字など）があっても、途中で止めない
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors="replace")
+    # setup_logging より先に出る設定の警告でも、トークンを伏せる
+    if logging.lastResort:
+        logging.lastResort.setFormatter(RedactingFormatter())
 
     parser = argparse.ArgumentParser(
         description="YouTubeの配信開始をDiscordに通知します。オプションなしで監視を始めます。",
