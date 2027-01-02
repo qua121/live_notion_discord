@@ -57,9 +57,10 @@ def run_cycle(tmp_path, monkeypatch, caplog, post):
         if isinstance(answers["body"], Exception):
             raise answers["body"]
         body = answers["body"]
-        content = body if isinstance(body, str) else json.dumps(body)
+        if not isinstance(body, bytes):
+            body = (body if isinstance(body, str) else json.dumps(body)).encode()
         response = {"status": answers["status"], "content-type": "application/json"}
-        return httplib2.Response(response), content.encode()
+        return httplib2.Response(response), body
 
     monkeypatch.setattr(httplib2.Http, "request", request)
     use_case = MonitorStreamsUseCase(
@@ -91,6 +92,7 @@ def run_cycle(tmp_path, monkeypatch, caplog, post):
         (ssl.SSLCertVerificationError("x"), 0, "YouTubeの証明書を確かめられません"),
         ("<html>\nbusy</html>", 503, "一時的に応答できません"),
         ("<html>\nlogin</html>", 200, "想定外の応答"),
+        ("<html>ログイン</html>".encode("shift_jis"), 200, "想定外の応答"),
     ],
 )
 def test_youtube_failure_is_one_line_per_cycle_and_recovers(
