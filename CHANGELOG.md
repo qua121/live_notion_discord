@@ -7,12 +7,15 @@
 
 ## [Unreleased]
 
+### Added
+- `notification.color` に `"#FF0000"` のようなカラーコードを書けるように変更。これまでの整数も使えます
+
 ### Changed
 - **⚠️ `check_interval` の設定が効くようになりました**。これまでは値に関係なく5分間隔でした。`60` を設定している場合、更新後は1分間隔になり、YouTube APIの消費が5倍になります。今までと同じ動きにするには `300` に変えてください
 - `check_interval` を省略したときの値を60から300に変更し、60未満や整数以外の値は起動時のエラーに変更
 - YouTube APIの1日の消費量が無料枠を超える見込みの設定では、起動時に警告を表示
 - 未対応の `include_end_notification` を設定例から削除し、`true` にすると警告を表示
-- 設定の間違いを起動時に「設定エラー」として示すように変更。`notification.color`（0から16777215までの整数）、`notification.show_thumbnail`（trueかfalse）、`log_level` に使えない値があると起動しません
+- 設定の間違いを起動時に「設定エラー」として示すように変更。`notification.color`（カラーコードか、0から16777215までの整数）、`notification.show_thumbnail`（trueかfalse）、`log_level` に使えない値があると起動しません
 - 環境変数 `DISCORD_WEBHOOK_URL` は、使う設定のときだけ必須に変更
 - `canary.discord.com` と `ptb.discord.com` のWebhook URLに対応
 

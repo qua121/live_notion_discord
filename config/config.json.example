@@ -16,7 +16,7 @@
   ],
   "notification": {
     "show_thumbnail": true,
-    "color": 16711680
+    "color": "#FF0000"
   },
   "log_level": "INFO"
 }

@@ -3,6 +3,7 @@
 import json
 import os
 import logging
+import re
 from pathlib import Path
 from typing import List, Dict, Any
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ DEFAULT_CHECK_INTERVAL = 300  # 秒
 MIN_CHECK_INTERVAL = 60  # 秒
 DEFAULT_COLOR = 16711680  # 赤
 MAX_COLOR = 0xFFFFFF
+COLOR_CODE_PATTERN = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
 def _require_object(value: Any, label: str) -> Dict[str, Any]:
@@ -164,12 +166,15 @@ class Settings:
 
     @staticmethod
     def _parse_color(notification: Dict[str, Any]) -> int:
-        """埋め込みの色を取り出す（整数でない、または範囲外ならValueError）"""
+        """埋め込みの色を取り出す（カラーコードか、範囲内の整数でなければValueError）"""
         value = notification.get("color", DEFAULT_COLOR)
+        if isinstance(value, str) and COLOR_CODE_PATTERN.fullmatch(value):
+            return int(value[1:], 16)
         # boolはintの一種なので除く
         if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= MAX_COLOR:
             raise ValueError(
-                f"notification.color は 0 から {MAX_COLOR} までの整数で設定してください: {value!r}"
+                'notification.color は "#FF0000" のような # と6桁のカラーコードか、'
+                f"0 から {MAX_COLOR} までの整数で設定してください: {value!r}"
             )
         return value
 

@@ -77,10 +77,22 @@ WEBHOOK_URL = "https://discord.com/api/webhooks/2/dummy"
 CHANNEL_ID = "UC1234567890123456789012"
 
 
-@pytest.mark.parametrize("value", ["#ff0000", "255", 99999999, 0x1000000, -1, 1.5, True, None])
+@pytest.mark.parametrize(
+    "value",
+    ["255", "ff0000", "#f00", "#ff00000", "#gg0000", "#ff0000\n", "＃ff0000", "#１２３４５６", ""]
+    + [99999999, 0x1000000, -1, 1.5, True, None],
+)
 def test_invalid_color_is_rejected(load, value):
-    with pytest.raises(ValueError, match=r"notification\.color は 0 から 16777215 までの整数で"):
+    with pytest.raises(ValueError, match=r'notification\.color は "#FF0000" のような'):
         load(notification={"color": value})
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [("#FF0000", 16711680), ("#9b59b6", 10181046), ("#000000", 0), ("#FFFFFF", 16777215)],
+)
+def test_color_code_is_accepted(load, value, expected):
+    assert load(notification={"color": value}).notification_color == expected
 
 
 @pytest.mark.parametrize("value", [0, 16777215])

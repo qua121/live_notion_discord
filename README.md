@@ -188,7 +188,7 @@ JSONにはコメントを書けません。`//` で始まる行を加えると�
   ],
   "notification": {
     "show_thumbnail": true,
-    "color": 16711680
+    "color": "#FF0000"
   },
   "log_level": "INFO"
 }
@@ -222,7 +222,7 @@ https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx
 | `channels[].id` | string | YouTubeチャンネルID（UC始まり24文字） | - |
 | `channels[].name` | string | 表示名（任意） | チャンネルID |
 | `channels[].mention` | string | Discordメンション（`@everyone`, `@here`, `<@&ロールID>`） | `@everyone` |
-| `notification.color` | number | 埋め込みの色（10進数、0〜16777215） | 16711680（赤） |
+| `notification.color` | string / number | 埋め込みの色（`"#RRGGBB"`。0〜16777215の整数も可） | `"#FF0000"`（赤） |
 | `notification.show_thumbnail` | boolean | サムネイル表示（`true` か `false`） | true |
 | `log_level` | string | ログレベル（DEBUG/INFO/WARNING/ERROR/CRITICAL） | INFO |
 
@@ -247,17 +247,8 @@ https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx
 
 ### 通知色のカスタマイズ
 
-埋め込みの色は10進数で指定します:
-
-| 色 | 10進数 |
-|----|--------|
-| 赤 | 16711680 |
-| 青 | 255 |
-| 緑 | 65280 |
-| 黄 | 16776960 |
-| 紫 | 10181046 |
-
-**カラーコード変換**: [RGB to Decimal Converter](https://www.shodor.org/stella2java/rgbint.html)
+埋め込みの色は、`"#FF0000"`（赤）のようなカラーコードで指定します。`#` と6桁の英数字を `"` で囲んでください。
+以前の版の書き方（`16711680` のような10進数の整数）も、そのまま使えます。
 
 ---
 
