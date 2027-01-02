@@ -23,6 +23,7 @@ from infrastructure.persistence.json_state_repository import JsonStateRepository
 
 # Presentation
 from presentation.cli.monitor_controller import MonitorController
+from presentation.cli.notice_tester import run_test_notice
 from presentation.cli.settings_report import describe_settings
 
 logger = logging.getLogger(__name__)
@@ -41,14 +42,24 @@ def main() -> int:
         description="YouTubeの配信開始をDiscordに通知します。オプションなしで監視を始めます。",
         allow_abbrev=False,
     )
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
         "--check",
         action="store_true",
         help="設定を確かめて内容を表示し、監視せずに終わる（通信しない）",
     )
+    group.add_argument(
+        "--test-notice",
+        action="store_true",
+        help="確認のあと、設定した通知先にテストのメッセージを送って終わる（メンションなし）",
+    )
     args = parser.parse_args()
 
-    return check_settings() if args.check else run_monitor()
+    if args.check:
+        return check_settings()
+    if args.test_notice:
+        return send_test_notice()
+    return run_monitor()
 
 
 def check_settings() -> int:
@@ -60,6 +71,16 @@ def check_settings() -> int:
     print(redact_secrets(report))
     print("設定を読み込めました。APIキーとWebhookが実際に使えるかは確かめていません")
     return 0
+
+
+def send_test_notice() -> int:
+    """設定した通知先に、メンションなしのテストのメッセージを送る"""
+    try:
+        settings = Settings.load(CONFIG_PATH)
+    except (ValueError, OSError) as e:
+        return _report_settings_error(e)
+    gateway = DiscordNotificationGateway(color=settings.notification_color)
+    return run_test_notice(settings.channels, gateway.send_test_notice)
 
 
 def _report_settings_error(error: Exception) -> int:

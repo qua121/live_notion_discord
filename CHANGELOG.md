@@ -10,6 +10,10 @@
 ### Added
 - `notification.color` に `"#FF0000"` のようなカラーコードを書けるように変更。これまでの整数も使えます
 - 起動する前に設定を確かめる `python main.py --check` を追加。監視する内容とAPIの消費の見込みを表示し、通信も通知もしません
+- 設定した通知先に、メンションなしのテストのメッセージを送る `python main.py --test-notice` を追加。送る前に確認します
+
+### Removed
+- `test_notification.py` を削除。`@everyone` 付きで送っていたため、代わりに `python main.py --test-notice` を使ってください
 
 ### Changed
 - **⚠️ `check_interval` の設定が効くようになりました**。これまでは値に関係なく5分間隔でした。`60` を設定している場合、更新後は1分間隔になり、YouTube APIの消費が5倍になります。今までと同じ動きにするには `300` に変えてください

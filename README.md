@@ -398,6 +398,12 @@ python main.py --check
 
 通信、通知、ファイルへの書き込みはしません。設定に間違いがあれば、起動時と同じエラーを表示し、終了コード1で終わります。APIキーやWebhookが実際に使えるかは確かめません。
 
+通知が届くかを確かめるには、`--test-notice` を付けます。`yes` と入力すると、設定したすべての通知先に、テストと分かるメッセージを1通ずつ送ります。設定に `@everyone` などがあっても、メンションは付けません。
+
+```bash
+python main.py --test-notice
+```
+
 `pip install .` でインストールした場合は、`youtube-monitor` コマンドでも起動できます。
 設定、ログ、状態のファイルは実行した場所からの相対パスで読み書きするため、`config/.env` と `config/config.json` があるフォルダーで実行してください。
 
@@ -591,6 +597,8 @@ live_notion_discord/
 3. 他のアプリケーションと同じAPIキーを共有していないか確認
 
 ### Discord通知が届かない
+
+`python main.py --test-notice` で、通知先ごとに届くかどうかを確かめられます。
 
 **原因1**: Webhook URLが間違っている
 - `config/config.json`（`webhooks` や各チャンネルの設定）と `config/.env` のURLを再確認
