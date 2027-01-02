@@ -56,7 +56,7 @@ def test_no_warning_when_end_notification_is_off(load, caplog):
 
 def test_youtube_api_key_is_required(load, monkeypatch):
     # config/.env があっても読ませない
-    monkeypatch.setattr("config.settings.load_dotenv", lambda path: None)
+    monkeypatch.setattr("config.settings.load_dotenv", lambda path, encoding: None)
     monkeypatch.delenv("YOUTUBE_API_KEY")
     with pytest.raises(ValueError, match="YOUTUBE_API_KEY が設定されていません"):
         load()
@@ -155,7 +155,7 @@ class TestDefaultWebhookVariable:
     @pytest.fixture(autouse=True)
     def without_variable(self, load, monkeypatch):
         # config/.env があっても読ませない
-        monkeypatch.setattr("config.settings.load_dotenv", lambda path: None)
+        monkeypatch.setattr("config.settings.load_dotenv", lambda path, encoding: None)
         monkeypatch.delenv("DISCORD_WEBHOOK_URL")
 
     @pytest.mark.parametrize(
