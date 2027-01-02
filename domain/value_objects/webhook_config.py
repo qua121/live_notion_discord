@@ -25,7 +25,7 @@ class WebhookConfig:
         return self.url.split("/")[-2]
 
     def __post_init__(self):
-        if not self.WEBHOOK_PATTERN.match(self.url):
+        if not self.WEBHOOK_PATTERN.fullmatch(self.url):
             # URLにはトークンが含まれるため、入力値はメッセージに出さない
             raise ValueError(
                 "不正なWebhook URL形式: "
