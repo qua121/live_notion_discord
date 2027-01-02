@@ -2,6 +2,7 @@
 
 import json
 import logging
+import ssl
 from unittest.mock import Mock, patch
 
 import httplib2
@@ -87,6 +88,7 @@ def run_cycle(tmp_path, monkeypatch, caplog, post):
         (api_error("accessNotConfigured", "SERVICE_DISABLED"), 403, "有効になっていません"),
         (api_error("playlistNotFound", "x"), 404, "チャンネルIDを確かめてください"),
         (httplib2.ServerNotFoundError("x"), 0, "YouTubeにつながりません"),
+        (ssl.SSLCertVerificationError("x"), 0, "YouTubeの証明書を確かめられません"),
         ("<html>\nbusy</html>", 503, "一時的に応答できません"),
         ("<html>\nlogin</html>", 200, "想定外の応答"),
     ],
@@ -110,6 +112,23 @@ def test_youtube_failure_is_one_line_per_cycle_and_recovers(
     assert post.call_count == 2
 
 
+def test_bug_during_youtube_call_keeps_traceback(run_cycle):
+    """障害ではない間違いは、直せるように、どこで起きたかを通常のログに残す"""
+    records = run_cycle(TypeError("real bug"), channel_count=1)
+    traces = [r for r in records if r.exc_info]
+    assert len(traces) == 1
+    assert traces[0].levelno == logging.ERROR
+    assert traces[0].exc_info[0] is TypeError
+    assert "real bug" in records[-1].getMessage()
+
+
+def test_bug_outside_youtube_call_keeps_traceback(run_cycle):
+    with patch.object(StreamChangeDetector, "is_stream_started", side_effect=TypeError("bug")):
+        records = run_cycle(LIVE, channel_count=1)
+    assert [r.getMessage() for r in records] == ["チャンネル A の監視中にエラー: bug"]
+    assert records[0].exc_info
+
+
 def test_deleted_webhook_is_explained_and_given_up(run_cycle, post):
     post.return_value = Mock(status_code=404, text='{"message": "Unknown Webhook"}')
     for _ in range(3):
@@ -126,6 +145,11 @@ def test_deleted_webhook_is_explained_and_given_up(run_cycle, post):
     "failure, message",
     [
         (requests.ConnectionError("Max retries exceeded"), "Discordにつながりません"),
+        (requests.ConnectTimeout("Max retries exceeded"), "（ConnectTimeout）"),
+        (
+            requests.exceptions.SSLError("Max retries exceeded: CERTIFICATE_VERIFY_FAILED"),
+            "Discordの証明書を確かめられません",
+        ),
         (Mock(status_code=502, text="<html>\n</html>"), "Discordが一時的に応答できません"),
     ],
 )

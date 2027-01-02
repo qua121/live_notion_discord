@@ -1,10 +1,14 @@
 """YouTube APIのエラーを、利用者が次にすることの分かる文にする"""
 
+import http.client
 import json
+import ssl
 from typing import Any, Dict, Set
 
 import httplib2
 from googleapiclient.errors import HttpError
+
+_NETWORK_ERRORS = (httplib2.HttpLib2Error, http.client.HTTPException, OSError)
 
 
 class UnexpectedResponseError(Exception):
@@ -31,6 +35,11 @@ def error_reasons(error: HttpError) -> Set[str]:
     return {str(item["reason"]) for item in items if isinstance(item, dict) and "reason" in item}
 
 
+def is_outage(error: Exception) -> bool:
+    """APIやネットワークの障害か。そうでなければ、プログラムの間違いの見込み"""
+    return isinstance(error, (HttpError, UnexpectedResponseError, *_NETWORK_ERRORS))
+
+
 def explain_error(error: Exception) -> str:
     """エラーの意味と直し方を1行で説明する"""
     if isinstance(error, HttpError):
@@ -40,8 +49,16 @@ def explain_error(error: Exception) -> str:
             "YouTubeから想定外の応答が返りました。"
             "ネットワークの認証画面やプロキシが間に入っていないか確かめてください"
         )
-    if isinstance(error, (httplib2.HttpLib2Error, OSError)):
-        return "YouTubeにつながりません。インターネットの接続を確かめてください"
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return (
+            "YouTubeの証明書を確かめられません。"
+            "パソコンの日時と、プロキシやセキュリティソフトの設定を確かめてください"
+        )
+    if isinstance(error, _NETWORK_ERRORS):
+        return (
+            "YouTubeにつながりません。インターネットの接続を確かめてください"
+            f"（{type(error).__name__}）"
+        )
     return f"予期しないエラーです（{' '.join(repr(error).split())}）"
 
 
