@@ -206,10 +206,14 @@ https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx
 ```
 
 **方法2: @ハンドルから取得**
-1. `https://www.youtube.com/@channelname` にアクセス
-2. ページのソースを表示（Ctrl+U）
-3. `"channelId"` で検索
-4. `"channelId":"UCxxxxxxxxxxxxxxxxxxxxxx"` を見つける
+
+`config/.env` にAPIキーを設定してから、次のコマンドを実行します。名前とチャンネルIDが表示されます。APIを1 unit使います。
+
+```bash
+python main.py --find-channel "@channelname"
+```
+
+`@` の代わりに `https://www.youtube.com/@channelname` のようなURLも使えます。PowerShellでは `@` を `"` で囲まないと渡せません。
 
 **注意**: チャンネルIDは必ず **UC で始まる24文字** です。`?si=` などのパラメータは不要です。
 
@@ -579,6 +583,7 @@ live_notion_discord/
 **解決策**:
 - チャンネルIDは **UC で始まる24文字** である必要があります
 - `?si=` などのパラメータが含まれていないか確認
+- @ハンドルやURLは書けません。`python main.py --find-channel "@ハンドル"` でIDを調べてください
 - 例: `UCxxxxxxxxxxxxxxxxxxxxxx` （正しい）
 - 例: `UCxxxxxxxxxxxxxxxxxxxxxx?si=xxxxx` （誤り）
 

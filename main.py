@@ -21,6 +21,7 @@ from application.use_cases.monitor_streams_use_case import MonitorStreamsUseCase
 from application.services.stream_change_detector import StreamChangeDetector
 
 # Infrastructure (concrete implementations)
+from infrastructure.youtube.channel_finder import find_channel
 from infrastructure.youtube.youtube_stream_repository import YouTubeStreamRepository
 from infrastructure.discord.discord_notification_gateway import DiscordNotificationGateway
 from infrastructure.persistence.json_state_repository import JsonStateRepository
@@ -60,12 +61,19 @@ def main() -> int:
         action="store_true",
         help="確認のあと、設定した通知先にテストのメッセージを送って終わる（メンションなし）",
     )
+    group.add_argument(
+        "--find-channel",
+        metavar="チャンネル",
+        help='"@ハンドル" かURLから、設定に書くチャンネルIDを調べて終わる（APIを1 unit使う）',
+    )
     args = parser.parse_args()
 
     if args.check:
         return check_settings()
     if args.test_notice:
         return send_test_notice()
+    if args.find_channel is not None:
+        return show_channel_id(args.find_channel)
     return run_monitor()
 
 
@@ -88,6 +96,29 @@ def send_test_notice() -> int:
         return _report_settings_error(e)
     gateway = DiscordNotificationGateway(color=settings.notification_color)
     return run_test_notice(settings.channels, gateway.send_test_notice)
+
+
+def show_channel_id(text: str) -> int:
+    """@ハンドルやURLからチャンネルIDを調べて表示する"""
+    try:
+        api_key = Settings.load_api_key()
+    except (ValueError, OSError) as e:
+        return _report_settings_error(e)
+    try:
+        found = find_channel(api_key, text)
+    except ValueError as e:
+        print(redact_secrets(str(e)))
+        return 1
+    except Exception as e:
+        print(f"YouTubeで調べられませんでした: {redact_secrets(str(e))}")
+        return 1
+    if not found:
+        print("チャンネルが見つかりませんでした。書き間違いがないか確かめてください")
+        return 1
+    channel_id, name = found
+    print(f"{name}\nチャンネルID: {channel_id}")
+    print("名前を確かめて、IDを config/config.json の channels[].id に書いてください")
+    return 0
 
 
 def _report_settings_error(error: Exception) -> int:

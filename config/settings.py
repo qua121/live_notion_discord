@@ -88,22 +88,8 @@ class Settings:
         Raises:
             ValueError: 設定が不正な場合
         """
-        # .envファイル読み込み
-        try:
-            load_dotenv(ENV_PATH, encoding=FILE_ENCODING)
-        except UnicodeDecodeError:
-            raise ValueError(f"{ENV_PATH} を読めません。UTF-8 で保存し直してください") from None
-
-        # 環境変数取得
-        youtube_api_key = os.getenv("YOUTUBE_API_KEY")
+        youtube_api_key = cls.load_api_key()
         discord_webhook_url = os.getenv("DISCORD_WEBHOOK_URL") or ""
-
-        if not youtube_api_key:
-            raise ValueError("YOUTUBE_API_KEY が設定されていません")
-        if youtube_api_key == SAMPLE_API_KEY:
-            raise ValueError(
-                "YOUTUBE_API_KEY が見本のままです。取得したAPIキーに置き換えてください"
-            )
 
         # config.json読み込み
         config_file = Path(config_path)
@@ -135,6 +121,30 @@ class Settings:
             show_thumbnail=cls._parse_show_thumbnail(notification),
             log_level=cls._parse_log_level(config_data),
         )
+
+    @staticmethod
+    def load_api_key() -> str:
+        """
+        .envファイルを読み、YouTubeのAPIキーを返す
+
+        Raises:
+            ValueError: APIキーがない、または .env を読めない場合
+        """
+        # .envファイル読み込み
+        try:
+            load_dotenv(ENV_PATH, encoding=FILE_ENCODING)
+        except UnicodeDecodeError:
+            raise ValueError(f"{ENV_PATH} を読めません。UTF-8 で保存し直してください") from None
+
+        youtube_api_key = os.getenv("YOUTUBE_API_KEY")
+
+        if not youtube_api_key:
+            raise ValueError("YOUTUBE_API_KEY が設定されていません")
+        if youtube_api_key == SAMPLE_API_KEY:
+            raise ValueError(
+                "YOUTUBE_API_KEY が見本のままです。取得したAPIキーに置き換えてください"
+            )
+        return youtube_api_key
 
     @staticmethod
     def _read_json(path: Path) -> Any:
@@ -420,8 +430,16 @@ class Settings:
                 f"最低1つのWebhook設定が必要です"
             )
 
+        try:
+            valid_id = ChannelId(channel_id)
+        except ValueError as e:
+            raise ValueError(
+                f"{e}\n@ハンドルやURLからIDを調べるには: "
+                'python main.py --find-channel "@ハンドル"'
+            ) from None
+
         channel = Channel(
-            id=ChannelId(channel_id),
+            id=valid_id,
             name=definition.name,
             webhooks=definition.webhooks,
             mention=definition.mention,
