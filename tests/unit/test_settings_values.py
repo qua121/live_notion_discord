@@ -146,6 +146,15 @@ def test_log_levels_that_worked_are_still_accepted(load, value):
             {"channels": [{"id": CHANNEL_ID, "webhooks": [{"mention": "@here"}]}]},
             r"channels\[0\]\.webhooks\[0\]\.url は文字列で",
         ),
+        ({"channels": [{"id": CHANNEL_ID, "mention": 1}]}, r"channels\[0\]\.mention は文字列で"),
+        (
+            {"channels": [{"id": CHANNEL_ID, "webhooks": [{"url": WEBHOOK_URL, "mention": []}]}]},
+            r"channels\[0\]\.webhooks\[0\]\.mention は文字列で",
+        ),
+        (
+            {"webhooks": [{"url": WEBHOOK_URL, "mention": ["@here"], "channels": [CHANNEL_ID]}]},
+            r"webhooks\[0\]\.mention は文字列で",
+        ),
     ],
 )
 def test_wrong_structure_is_explained(load, values, message):

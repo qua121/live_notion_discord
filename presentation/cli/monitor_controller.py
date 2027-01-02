@@ -23,6 +23,20 @@ UNITS_PER_CHECK = 2  # 1チャンネルを1回チェックするときのYouTube
 DAILY_QUOTA_UNITS = 10000  # YouTube APIの1日の無料枠
 
 
+def estimate_daily_units(channel_count: int, check_interval: int) -> float:
+    """YouTube APIの1日の消費量の見込み（再試行の分は含まない）"""
+    return channel_count * UNITS_PER_CHECK * SECONDS_PER_DAY / check_interval
+
+
+def quota_warning(units: float) -> str:
+    """1日の消費量の見込みが無料枠を超えるときの警告文"""
+    return (
+        f"この設定ではYouTube APIを1日に約{units:,.0f} units使い、"
+        f"無料枠の{DAILY_QUOTA_UNITS:,} unitsを超える見込みです。"
+        "check_interval を長くするか、チャンネルを減らしてください"
+    )
+
+
 class MonitorController:
     """監視を制御するCLIコントローラー"""
 
@@ -82,14 +96,9 @@ class MonitorController:
 
     def _warn_if_quota_may_be_exceeded(self) -> None:
         """1日の消費量の見込みが無料枠を超えるなら警告"""
-        checks_per_day = SECONDS_PER_DAY / self._check_interval
-        units = len(self._channels) * UNITS_PER_CHECK * checks_per_day
+        units = estimate_daily_units(len(self._channels), self._check_interval)
         if units > DAILY_QUOTA_UNITS:
-            logger.warning(
-                f"この設定ではYouTube APIを1日に約{units:,.0f} units使い、"
-                f"無料枠の{DAILY_QUOTA_UNITS:,} unitsを超える見込みです。"
-                "check_interval を長くするか、チャンネルを減らしてください"
-            )
+            logger.warning(quota_warning(units))
 
     def _run_cycle(self) -> None:
         """全チャンネルを1回チェックし、次のチェック時刻まで待機"""

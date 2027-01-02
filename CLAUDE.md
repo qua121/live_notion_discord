@@ -15,6 +15,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest                          # キーは不要。環境変数 YOUTUBE_API_KEY があると、統合テスト6件が実際の YouTube に通信するので、外して実行する
 flake8 . --select=E9,F63,F7,F82           # CI で必ず通す検査
 mypy .                                    # これも CI で必ず通す
+python main.py --check                    # 設定を読んで内容を表示する。通信も通知もしない
 python main.py                            # 実際に通知が送られる。config/.env と config/config.json が必要
 ```
 

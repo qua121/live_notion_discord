@@ -14,6 +14,7 @@ CHANNEL = "UCaaaaaaaaaaaaaaaaaaaaaa"
 def workspace(tmp_path, monkeypatch):
     """設定ファイルを置いた一時フォルダーで動かす。実際のキーと Webhook は使わない"""
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["main.py"])
     monkeypatch.setenv("YOUTUBE_API_KEY", "dummy-key")
     monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/1/a")
     (tmp_path / "config").mkdir()

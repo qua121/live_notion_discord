@@ -78,7 +78,7 @@ $ python main.py
 
 ## クイックスタート
 
-最速で動かすための3ステップ:
+最速で動かすためのステップ:
 
 ```bash
 # 1. 依存関係をインストール
@@ -92,7 +92,10 @@ cp config/.env.example config/.env
 cp config/config.json.example config/config.json
 # config/config.json を編集してチャンネルIDとWebhook URLを設定
 
-# 4. 起動
+# 4. 設定を確かめる（通信も通知もしません）
+python main.py --check
+
+# 5. 起動
 python main.py
 ```
 
@@ -386,6 +389,14 @@ v1.2.0から、より便利な**Webhook中心設定形式**をサポートしま
 ```bash
 python main.py
 ```
+
+起動する前に設定を確かめるには、`--check` を付けます。監視するチャンネル、通知先の数とメンション、間隔、APIの消費の見込みなどを表示して終わります。
+
+```bash
+python main.py --check
+```
+
+通信、通知、ファイルへの書き込みはしません。設定に間違いがあれば、起動時と同じエラーを表示し、終了コード1で終わります。APIキーやWebhookが実際に使えるかは確かめません。
 
 `pip install .` でインストールした場合は、`youtube-monitor` コマンドでも起動できます。
 設定、ログ、状態のファイルは実行した場所からの相対パスで読み書きするため、`config/.env` と `config/config.json` があるフォルダーで実行してください。

@@ -4,10 +4,13 @@ YouTube配信監視システム - メインエントリーポイント
 Composition Root: 依存性の注入を行う
 """
 
+import argparse
+import io
 import logging
+import sys
 
 from config.settings import Settings
-from infrastructure.logging.logger_config import setup_logging
+from infrastructure.logging.logger_config import redact_secrets, setup_logging
 
 # Domain (interfaces only - no imports from infrastructure)
 from application.use_cases.monitor_streams_use_case import MonitorStreamsUseCase
@@ -20,15 +23,58 @@ from infrastructure.persistence.json_state_repository import JsonStateRepository
 
 # Presentation
 from presentation.cli.monitor_controller import MonitorController
+from presentation.cli.settings_report import describe_settings
 
 logger = logging.getLogger(__name__)
 
 
-def main():
-    """メイン処理"""
+CONFIG_PATH = "config/config.json"
+
+
+def main() -> int:
+    """コマンドの引数を読み、終了コードを返す"""
+    # 出力先の文字コードにない文字（絵文字など）があっても、途中で止めない
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="replace")
+
+    parser = argparse.ArgumentParser(
+        description="YouTubeの配信開始をDiscordに通知します。オプションなしで監視を始めます。",
+        allow_abbrev=False,
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="設定を確かめて内容を表示し、監視せずに終わる（通信しない）",
+    )
+    args = parser.parse_args()
+
+    return check_settings() if args.check else run_monitor()
+
+
+def check_settings() -> int:
+    """設定を確かめて内容を表示する。通信、通知、ファイルへの書き込みはしない"""
+    try:
+        report = describe_settings(Settings.load(CONFIG_PATH))
+    except (ValueError, OSError) as e:
+        return _report_settings_error(e)
+    print(redact_secrets(report))
+    print("設定を読み込めました。APIキーとWebhookが実際に使えるかは確かめていません")
+    return 0
+
+
+def _report_settings_error(error: Exception) -> int:
+    """設定の間違いを表示し、終了コードを返す"""
+    # 間違えた項目にWebhookのURLが貼られていることがあるため、トークンを伏せる
+    print(f"設定エラー: {redact_secrets(str(error))}")
+    print("config.jsonと.envファイルを確認してください")
+    return 1
+
+
+def run_monitor() -> int:
+    """監視を始める"""
     try:
         # 1. 設定読み込み
-        settings = Settings.load("config/config.json")
+        settings = Settings.load(CONFIG_PATH)
 
         # 2. ロギング設定
         setup_logging(settings.log_level, "logs/monitor.log")
@@ -63,9 +109,7 @@ def main():
         controller.start()
 
     except ValueError as e:
-        print(f"設定エラー: {e}")
-        print("config.jsonと.envファイルを確認してください")
-        return 1
+        return _report_settings_error(e)
 
     except KeyboardInterrupt:
         logger.info("ユーザーによる中断")
