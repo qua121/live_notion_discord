@@ -18,6 +18,7 @@ from domain.repositories.notification_gateway import (
     NotificationGateway,
     WebhookFailure,
 )
+from domain.value_objects.webhook_config import WebhookConfig
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,9 @@ class DiscordNotificationGateway(NotificationGateway):
         for webhook_config in channel.webhooks:
             short_url = f"{webhook_config.url[:50]}..."
             try:
-                self._send_to_webhook(webhook_config.url, webhook_config.mention, embed)
+                self._send_to_webhook(
+                    webhook_config.url, {"content": webhook_config.mention, "embeds": [embed]}
+                )
                 logger.info(f"Discord通知送信成功: {channel.name} -> {short_url}")
             except _MaybeDeliveredError as e:
                 logger.warning(
@@ -92,20 +95,42 @@ class DiscordNotificationGateway(NotificationGateway):
             )
         return failures
 
-    def _send_to_webhook(self, webhook_url: str, mention: str, embed: dict) -> None:
+    def send_test_notice(self, webhook: WebhookConfig, channel_names: List[str]) -> None:
+        """
+        通知先を確かめるメッセージを送る。設定にメンションがあっても付けない
+
+        Raises:
+            NotificationError: 送れなかった場合、または届いたか分からない場合
+        """
+        embed = {
+            "title": "通知の確認",
+            "description": f"通知するチャンネル: {'、'.join(map(str, channel_names))}"[:4000],
+            "color": self._color,
+        }
+        payload = {
+            "content": "【テスト】配信は始まっていません。通知が届くかを確かめるメッセージです。",
+            "embeds": [embed],
+            "allowed_mentions": {"parse": []},
+        }
+        try:
+            self._send_to_webhook(webhook.url, payload)
+        except _MaybeDeliveredError as e:
+            raise NotificationError(
+                f"応答がありません。Discordで届いているか見てください - {e}"
+            ) from e
+
+    def _send_to_webhook(self, webhook_url: str, payload: Dict[str, Any]) -> None:
         """
         単一のWebhookに通知を送信
 
         Args:
             webhook_url: Discord Webhook URL
-            mention: メンション文字列
-            embed: Embed辞書
+            payload: 送る内容（本文とEmbedなど）
 
         Raises:
             NotificationError: 送信に失敗した場合
         """
         try:
-            payload: Dict[str, Any] = {"content": mention, "embeds": [embed]}
             response = requests.post(webhook_url, json=payload, timeout=10)
 
             retry_after = self._get_retry_after(response)
