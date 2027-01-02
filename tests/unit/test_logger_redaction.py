@@ -4,7 +4,7 @@ import io
 import logging
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httplib2
 import pytest
@@ -118,9 +118,10 @@ def test_invalid_webhook_url_error_does_not_contain_token():
 
 def our_handlers():
     """setup_logging が加えた (コンソール, ファイル) のハンドラー"""
-    handlers = logging.getLogger().handlers
-    console = next(h for h in handlers if type(h) is logging.StreamHandler)
-    file = next(h for h in handlers if isinstance(h, RotatingFileHandler))
+    console, file = [
+        h for h in logging.getLogger().handlers if "logger_config" in type(h).__module__
+    ]
+    assert isinstance(file, RotatingFileHandler)
     return console, file
 
 
@@ -153,3 +154,33 @@ def test_failure_to_write_log_does_not_show_token(log_file, capsys, args):
     assert "--- Logging error ---" in text
     assert "/webhooks/123456789012345678/***" in text
     assert TOKEN not in text
+
+
+@pytest.mark.parametrize("output", ["console", "file"])
+@pytest.mark.parametrize(
+    "original",
+    [
+        requests.ConnectionError(f"Max retries exceeded with url: {WEBHOOK_URL}"),
+        ValueError(f"when requesting https://example.com/v3?part=id&key={API_KEY}"),
+    ],
+)
+def test_failure_to_write_log_hides_secrets_of_original_error(log_file, capsys, output, original):
+    """例外の処理中に書き込みに失敗すると、元の例外のトレースバックも出る。そこでも伏せる"""
+    console, file = our_handlers()
+    broken = Mock(write=Mock(side_effect=OSError("空きがありません")), encoding="utf-8")
+    handler = console if output == "console" else file
+    with (
+        patch.object(handler, "stream", broken),
+        patch.object(file, "shouldRollover", return_value=False),
+    ):
+        try:
+            raise original
+        except Exception:
+            logging.getLogger("test").error("失敗", exc_info=True)
+
+    text = capsys.readouterr().err
+    assert "--- Logging error ---" in text
+    assert "空きがありません" in text
+    assert type(original).__name__ in text
+    assert TOKEN not in text
+    assert API_KEY not in text

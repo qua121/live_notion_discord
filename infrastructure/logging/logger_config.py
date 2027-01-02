@@ -2,6 +2,8 @@
 
 import logging
 import re
+import sys
+import traceback
 from pathlib import Path
 from logging.handlers import RotatingFileHandler
 
@@ -28,18 +30,32 @@ class RedactingFormatter(logging.Formatter):
         return redact_secrets(super().format(record))
 
 
-def _redact_record(record: logging.LogRecord) -> bool:
-    """ログの元のメッセージも伏せるフィルター
+class _RedactingErrorMixin:
+    """ログの書き込みに失敗したときの表示でも、秘密情報を伏せる
 
-    ディスクの空きがないなどで書き込みに失敗すると、logging は整形前のメッセージと引数を
-    コンソールに出す。フォーマッターだけでは、そこにトークンが残る。
+    標準の handleError は、整形前のメッセージと、処理中だった元の例外のトレースバックを
+    そのままコンソールに出す。フォーマッターを通らないので、ここで全体を伏せる。
     """
-    try:
-        record.msg = redact_secrets(record.getMessage())
-        record.args = None
-    except Exception:
-        pass  # 書式の間違いは、いつもどおり logging に報告させる
-    return True
+
+    def handleError(self, record: logging.LogRecord) -> None:
+        if not logging.raiseExceptions or not sys.stderr:
+            return
+        try:
+            text = (
+                f"--- Logging error ---\n{traceback.format_exc()}"
+                f"Message: {record.msg!r}\nArguments: {record.args!r}\n"
+            )
+            sys.stderr.write(redact_secrets(text))
+        except Exception:
+            pass  # 表示できなくても、監視は止めない
+
+
+class _ConsoleHandler(_RedactingErrorMixin, logging.StreamHandler):
+    pass
+
+
+class _FileHandler(_RedactingErrorMixin, RotatingFileHandler):
+    pass
 
 
 def setup_logging(log_level: str = "INFO", log_file: str = "logs/monitor.log") -> None:
@@ -63,19 +79,17 @@ def setup_logging(log_level: str = "INFO", log_file: str = "logs/monitor.log") -
     )
 
     # コンソールハンドラー
-    console_handler = logging.StreamHandler()
+    console_handler = _ConsoleHandler()
     console_handler.setLevel(logging.INFO)
     console_handler.setFormatter(formatter)
-    console_handler.addFilter(_redact_record)
     logger.addHandler(console_handler)
 
     # ファイルハンドラー（ローテーション付き）
-    file_handler = RotatingFileHandler(
+    file_handler = _FileHandler(
         log_file, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8"  # 10MB
     )
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(formatter)
-    file_handler.addFilter(_redact_record)
     logger.addHandler(file_handler)
 
     logger.info("ロギング設定完了")
