@@ -16,7 +16,11 @@ from datetime import datetime
 
 from domain.entities.channel import Channel
 from domain.entities.stream import Stream
-from domain.repositories.stream_repository import QuotaExceededError, StreamRepository
+from domain.repositories.stream_repository import (
+    QuotaExceededError,
+    RepositoryError,
+    StreamRepository,
+)
 from domain.repositories.notification_gateway import (
     NotificationError,
     NotificationGateway,
@@ -66,14 +70,23 @@ class MonitorStreamsUseCase:
         """
         logger.info(f"監視開始: {len(channels)}チャンネル")
 
-        for channel in channels:
-            try:
-                self._check_channel(channel)
-            except QuotaExceededError:
-                # クォータ超過エラーは上位レイヤーで処理するため再送出
-                raise
-            except Exception as e:
-                logger.error(f"チャンネル {channel.name} の監視中にエラー: {e}", exc_info=True)
+        # 障害が続いてもログが埋まらないよう、同じ理由の失敗は1行にまとめる
+        failed_names: Dict[str, List[str]] = {}
+        try:
+            for channel in channels:
+                try:
+                    self._check_channel(channel)
+                except QuotaExceededError:
+                    # クォータ超過エラーは上位レイヤーで処理するため再送出
+                    raise
+                except RepositoryError as e:
+                    failed_names.setdefault(str(e), []).append(str(channel.name))
+                    logger.debug(f"チャンネル {channel.name} のエラーの詳細", exc_info=True)
+                except Exception as e:
+                    logger.error(f"チャンネル {channel.name} の監視中にエラー: {e}", exc_info=True)
+        finally:
+            for reason, names in failed_names.items():
+                logger.error(f"チャンネル {'、'.join(names)} の監視中にエラー: {reason}")
 
     def _check_channel(self, channel: Channel) -> None:
         """単一チャンネルの監視処理"""

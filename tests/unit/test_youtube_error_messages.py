@@ -1,7 +1,9 @@
 """YouTube APIのエラーを、利用者が次にすることの分かる文にするテスト"""
 
+import http.client
 import json
 import socket
+import ssl
 
 import httplib2
 import pytest
@@ -33,6 +35,9 @@ def http_error(status, reason="", info="", message="msg"):
         (httplib2.ServerNotFoundError("x"), "YouTubeにつながりません"),
         (socket.timeout("x"), "YouTubeにつながりません"),
         (ConnectionResetError("x"), "YouTubeにつながりません"),
+        (ConnectionResetError("x"), "（ConnectionResetError）"),
+        (http.client.IncompleteRead(b""), "YouTubeにつながりません"),
+        (ssl.SSLCertVerificationError("x"), "YouTubeの証明書を確かめられません"),
         (KeyError("x"), "KeyError"),
     ],
 )

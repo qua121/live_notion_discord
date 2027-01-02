@@ -12,6 +12,7 @@ from domain.entities.channel import Channel
 from domain.value_objects.channel_id import ChannelId
 from domain.value_objects.stream_status import StreamStatus
 from domain.value_objects.webhook_config import WebhookConfig
+from infrastructure.youtube.error_messages import explain_error
 from infrastructure.youtube.youtube_stream_repository import (
     QuotaExceededError,
     RepositoryError,
@@ -242,25 +243,20 @@ class TestGetCurrentStream:
 class TestRetry:
     """リトライとエラーの分類"""
 
-    @pytest.mark.parametrize(
-        "error, log_text",
-        [
-            (http_error(500), "失敗"),
-            (TimeoutError("timed out"), "で予期しないエラー"),
-        ],
-    )
-    def test_recovers_after_retry(
-        self, repository, youtube, channel, sleep, caplog, error, log_text
-    ):
+    @pytest.mark.parametrize("error", [http_error(500), TimeoutError("timed out")])
+    def test_recovers_after_retry(self, repository, youtube, channel, sleep, caplog, error):
+        caplog.set_level(logging.DEBUG, logger=MODULE)
         set_responses(youtube, [error, error, PLAYLIST], [{"items": []}])
 
         assert repository.get_current_stream(channel) is None
 
         assert youtube.playlistItems().list.call_count == 3
         assert [c.args for c in sleep.call_args_list] == [(1,), (2,)]
-        assert caplog.messages == [
-            f"playlistItems.list (配信者A) {log_text} (試行 1/3): {error}. 1秒後にリトライします...",
-            f"playlistItems.list (配信者A) {log_text} (試行 2/3): {error}. 2秒後にリトライします...",
+        # 再試行で直る失敗は、DEBUG にだけ残す
+        assert caplog.records[0].levelno == logging.DEBUG
+        assert caplog.messages[:2] == [
+            f"playlistItems.list (配信者A) 失敗 (試行 1/3): {error}",
+            f"playlistItems.list (配信者A) 失敗 (試行 2/3): {error}",
         ]
 
     def test_gives_up_after_max_retries(self, repository, youtube, channel, sleep, caplog):
@@ -270,15 +266,13 @@ class TestRetry:
         with pytest.raises(RepositoryError) as exc_info:
             repository.get_current_stream(channel)
 
-        assert str(exc_info.value) == (
-            f"videos.list (配信者A) が3回のリトライ後も失敗しました: {error}"
-        )
+        assert str(exc_info.value) == explain_error(error)
         assert exc_info.value.__cause__ is error
         assert youtube.playlistItems().list.call_count == 1
         assert youtube.videos().list.call_count == 3
-        # 最後の失敗のあとは待たないが、ログは3回出る
+        # 最後の失敗のあとは待たない
         assert [c.args for c in sleep.call_args_list] == [(1,), (2,)]
-        assert caplog.messages[-1].endswith("(試行 3/3): " + f"{error}. 4秒後にリトライします...")
+        assert caplog.messages == []
 
     @pytest.mark.parametrize("status", [400, 403, 404])
     def test_does_not_retry_client_errors(
@@ -290,7 +284,7 @@ class TestRetry:
         with pytest.raises(RepositoryError) as exc_info:
             repository.get_current_stream(channel)
 
-        assert str(exc_info.value) == f"YouTube API エラー (playlistItems.list (配信者A)): {error}"
+        assert str(exc_info.value) == explain_error(error)
         assert exc_info.value.__cause__ is error
         assert youtube.playlistItems().list.call_count == 1
         sleep.assert_not_called()
@@ -327,7 +321,7 @@ class TestRetry:
         with pytest.raises(RepositoryError) as exc_info:
             repository.get_current_stream(channel)
 
-        assert str(exc_info.value) == f"YouTube API エラー (playlistItems.list (配信者A)): {error}"
+        assert str(exc_info.value) == explain_error(error)
         sleep.assert_not_called()
         assert caplog.messages == []
 

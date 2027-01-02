@@ -1,14 +1,22 @@
 """YouTube APIのエラーを、利用者が次にすることの分かる文にする"""
 
+import http.client
 import json
+import ssl
 from typing import Any, Dict, Set
 
 import httplib2
 from googleapiclient.errors import HttpError
 
+_NETWORK_ERRORS = (httplib2.HttpLib2Error, http.client.HTTPException, OSError)
+
 
 class UnexpectedResponseError(Exception):
     """成功の応答なのに、中身がAPIの形ではない（ネットワークの認証画面など）"""
+
+
+# 認証画面などが UTF-8 でないときは、googleapiclient が読み取りに失敗する
+_UNEXPECTED_RESPONSES = (UnexpectedResponseError, UnicodeDecodeError)
 
 
 def require_api_response(response: Any) -> Dict[str, Any]:
@@ -31,17 +39,30 @@ def error_reasons(error: HttpError) -> Set[str]:
     return {str(item["reason"]) for item in items if isinstance(item, dict) and "reason" in item}
 
 
+def is_outage(error: Exception) -> bool:
+    """APIやネットワークの障害か。そうでなければ、プログラムの間違いの見込み"""
+    return isinstance(error, (HttpError, *_UNEXPECTED_RESPONSES, *_NETWORK_ERRORS))
+
+
 def explain_error(error: Exception) -> str:
     """エラーの意味と直し方を1行で説明する"""
     if isinstance(error, HttpError):
         return _explain_http_error(error)
-    if isinstance(error, UnexpectedResponseError):
+    if isinstance(error, _UNEXPECTED_RESPONSES):
         return (
             "YouTubeから想定外の応答が返りました。"
             "ネットワークの認証画面やプロキシが間に入っていないか確かめてください"
         )
-    if isinstance(error, (httplib2.HttpLib2Error, OSError)):
-        return "YouTubeにつながりません。インターネットの接続を確かめてください"
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return (
+            "YouTubeの証明書を確かめられません。"
+            "パソコンの日時と、プロキシやセキュリティソフトの設定を確かめてください"
+        )
+    if isinstance(error, _NETWORK_ERRORS):
+        return (
+            "YouTubeにつながりません。インターネットの接続を確かめてください"
+            f"（{type(error).__name__}）"
+        )
     return f"予期しないエラーです（{' '.join(repr(error).split())}）"
 
 
@@ -64,6 +85,11 @@ def _explain_http_error(error: HttpError) -> str:
         return (
             "APIキーの制限のため使えません。"
             "Google Cloud Console で、キーに付けた制限を確かめてください"
+        )
+    if status == 404:
+        return (
+            "チャンネルが見つかりません。設定のチャンネルIDを確かめてください"
+            "（公開している動画が1本もないときも、こうなることがあります）"
         )
     if status >= 500:
         return f"YouTubeが一時的に応答できません（HTTP {status}）。しばらく待ってください"

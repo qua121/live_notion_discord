@@ -60,7 +60,6 @@ class DiscordNotificationGateway(NotificationGateway):
 
         embed = self._create_embed(channel, stream)
         failures: List[WebhookFailure] = []
-        details = ""
 
         logger.info(f"Discord通知送信開始: {channel.name} (Webhook数: {len(channel.webhooks)})")
 
@@ -78,7 +77,6 @@ class DiscordNotificationGateway(NotificationGateway):
                 )
             except Exception as e:
                 failures.append(WebhookFailure(webhook_config, isinstance(e, _RejectedError)))
-                details += f"  - {short_url}: {e}\n"
                 logger.warning(f"Discord通知送信失敗: {channel.name} -> {short_url} - {e}")
 
         success_count = len(channel.webhooks) - len(failures)
@@ -90,9 +88,7 @@ class DiscordNotificationGateway(NotificationGateway):
 
         # 全て失敗した場合のみエラーを投げる
         if success_count == 0:
-            raise NotificationError(
-                f"全てのWebhookへの送信に失敗: {channel.name}\n{details}", failures
-            )
+            raise NotificationError(f"全てのWebhookへの送信に失敗: {channel.name}", failures)
         return failures
 
     def send_test_notice(self, webhook: WebhookConfig, channel_names: List[str]) -> None:
@@ -144,12 +140,38 @@ class DiscordNotificationGateway(NotificationGateway):
                 # 408と429以外の400番台は、同じ内容を送り直しても成功しない
                 is_rejected = 400 <= status < 500 and status not in (408, 429)
                 error_type = _RejectedError if is_rejected else NotificationError
-                raise error_type(f"Discord API エラー: status={status}, body={response.text}")
+                raise error_type(self._explain_status(status, response.text))
 
         except requests.RequestException as e:
             if self._may_be_delivered(e):
                 raise _MaybeDeliveredError(f"通知送信の結果が不明: {e}") from e
-            raise NotificationError(f"通知送信失敗: {e}") from e
+            logger.debug(f"Discordへの接続の失敗: {e}")
+            raise NotificationError(self._explain_connection_error(e)) from e
+
+    @staticmethod
+    def _explain_connection_error(error: requests.RequestException) -> str:
+        """Discordに接続できなかった理由を1行で説明する"""
+        if "CERTIFICATE_VERIFY_FAILED" in str(error):
+            return (
+                "Discordの証明書を確かめられません。"
+                "パソコンの日時と、プロキシやセキュリティソフトの設定を確かめてください"
+            )
+        return (
+            "Discordにつながりません。インターネットの接続を確かめてください"
+            f"（{type(error).__name__}）"
+        )
+
+    @staticmethod
+    def _explain_status(status: int, body: str) -> str:
+        """Discordが返したエラーの意味を1行で説明する"""
+        if status in (401, 404):
+            return (
+                "Webhookが使えません。Discordで削除されていないか、URLが正しいか"
+                f"確かめてください（status={status}）"
+            )
+        if status >= 500:
+            return f"Discordが一時的に応答できません（status={status}）"
+        return f"Discord API エラー: status={status}, body={' '.join(body.split())}"
 
     @staticmethod
     def _may_be_delivered(error: requests.RequestException) -> bool:
