@@ -20,6 +20,7 @@ python main.py                            # 実際に通知が送られる。con
 ```
 
 - 設定は `config/config.json.example` をコピーして作る。JSON なのでコメントは書けない。
+- `python main.py --find-channel` は、実際の YouTube API を1 unit 使う。設定に @ハンドルを書けるようにはしない。ハンドルは変えられるので別人のものになりうるし、起動のたびに通信が要ると、つながらないときに監視を始められない。
 - `python main.py --test-notice` は、確認の入力のあと、設定した Webhook にテストのメッセージ(メンションなし)を実際に送る。くあに確かめずに実行しない。
 - `tests/integration/test_youtube_stream_repository_mocked.py` は、統合テストと同じ内容をモックの API で動かす。`Channel` などの引数を変えたら、ここで気づける。
 - CI は main への push と PR で動く。Windows、macOS、Linux と Python 3.10〜3.13 の組み合わせ。mypy と pip-audit(依存の脆弱性)も、エラーがあれば失敗する。
