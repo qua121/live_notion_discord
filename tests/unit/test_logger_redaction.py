@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime
+from logging.handlers import RotatingFileHandler
 from unittest.mock import patch
 
 import httplib2
@@ -112,3 +113,19 @@ def test_invalid_webhook_url_error_does_not_contain_token():
     with pytest.raises(ValueError, match="不正なWebhook URL形式") as error:
         WebhookConfig(url=f"{WEBHOOK_URL} ")
     assert TOKEN not in str(error.value)
+
+
+def test_rotated_files_are_limited_and_all_outputs_are_redacted(capsys, log_file):
+    """世代の数に上限があり、古いファイルとコンソールでもトークンを伏せる"""
+    handler = next(h for h in logging.getLogger().handlers if isinstance(h, RotatingFileHandler))
+    assert (handler.maxBytes, handler.backupCount) == (10 * 1024 * 1024, 5)
+
+    handler.maxBytes = 200
+    for _ in range(20):
+        logging.getLogger("test").warning("送信先: %s", WEBHOOK_URL)
+
+    files = list(log_file.parent.glob("monitor.log*"))
+    assert len(files) == 6
+    for text in [path.read_text(encoding="utf-8") for path in files] + [capsys.readouterr().err]:
+        assert "/webhooks/123456789012345678/***" in text
+        assert TOKEN not in text
