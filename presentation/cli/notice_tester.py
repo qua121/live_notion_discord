@@ -21,27 +21,28 @@ def run_test_notice(channels: List[Channel], send: SendTestNotice) -> int:
     Returns:
         終了コード。取り消したときと、1つでも送れなかったときは1
     """
+    # IDが同じでもトークンが違えば、別の通知先として確かめる
     webhooks: Dict[str, WebhookConfig] = {}
     names: Dict[str, List[str]] = {}
     for channel in channels:
         for webhook in channel.webhooks:
-            webhooks.setdefault(webhook.id, webhook)
-            webhook_names = names.setdefault(webhook.id, [])
+            webhooks.setdefault(webhook.url, webhook)
+            webhook_names = names.setdefault(webhook.url, [])
             if channel.name not in webhook_names:
                 webhook_names.append(channel.name)
 
     print(f"{len(webhooks)}件の通知先に、テストのメッセージを1通ずつ送ります（メンションなし）")
-    for number, webhook_id in enumerate(webhooks, 1):
-        print(f"  通知先{number}: {'、'.join(map(str, names[webhook_id]))}")
+    for number, url in enumerate(webhooks, 1):
+        print(f"  通知先{number}: {'、'.join(map(str, names[url]))}")
 
     if not _is_confirmed():
         print("送りませんでした")
         return 1
 
     has_failure = False
-    for number, (webhook_id, webhook) in enumerate(webhooks.items(), 1):
+    for number, (url, webhook) in enumerate(webhooks.items(), 1):
         try:
-            send(webhook, names[webhook_id])
+            send(webhook, names[url])
             print(f"通知先{number}: 送りました")
         except NotificationError as e:
             has_failure = True

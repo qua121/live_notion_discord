@@ -1,7 +1,10 @@
 """python main.py --check と、コマンドの引数のテスト（通信なし）"""
 
+import io
 import json
+import logging
 import socket
+import sys
 from pathlib import Path
 
 import pytest
@@ -157,6 +160,46 @@ def test_unused_webhook_is_pointed_out_without_url(run, caplog):
     assert code == 0
     assert "Webhook 'webhooks[1]' は 監視対象チャンネルが設定されていません" in caplog.text
     assert "/webhooks/" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        config_with(
+            webhooks=[
+                {"url": URL_1, "channels": [ID_1]},
+                {"name": URL_2, "url": URL_2, "channels": []},
+            ]
+        ),
+        {"channels": [{"id": ID_1, "name": URL_1}]},
+    ],
+)
+def test_warning_before_logging_setup_does_not_show_token(run, monkeypatch, config):
+    """ログの設定より先に出る警告でも、名前に貼られたURLのトークンを伏せる"""
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", URL_1)
+    monkeypatch.setattr(logging.lastResort, "formatter", None)
+    with monkeypatch.context() as m:
+        m.setattr(logging.getLogger(), "handlers", [])  # pytest のハンドラーを外す
+        code, text = run(config)  # トークンが出ないことは run が確かめる
+    assert code == 0
+    assert "/***" in text
+
+
+def test_webhook_url_in_channel_name_is_hidden_in_report(run):
+    code, text = run(config_with(channels=[{"id": ID_1, "name": URL_1}]))
+    assert code == 0
+    assert "  - https://discord.com/api/webhooks/111/*** (" in text
+
+
+def test_characters_the_output_cannot_show_do_not_stop_check(run, monkeypatch):
+    """Windowsで出力をファイルに保存すると、文字コードは cp932 になり、絵文字を書けない"""
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp932")
+    with monkeypatch.context() as m:
+        m.setattr(sys, "stdout", stdout)
+        code, _ = run(config_with(channels=[{"id": ID_1, "name": "配信者🎤"}]))
+    assert code == 0
+    stdout.seek(0)
+    assert "配信者? (" in stdout.read()
 
 
 def test_sample_api_key_is_an_error(run, monkeypatch):

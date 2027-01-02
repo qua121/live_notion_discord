@@ -170,6 +170,18 @@ def test_top_level_must_be_an_object(tmp_path, monkeypatch):
         Settings.load(str(config_file))
 
 
+@pytest.mark.parametrize(
+    "channel, message",
+    [
+        ({"id": f"{CHANNEL_ID}\n"}, "不正なチャンネルID形式"),
+        ({"id": CHANNEL_ID, "webhooks": [{"url": f"{WEBHOOK_URL}\n"}]}, "不正なWebhook URL形式"),
+    ],
+)
+def test_trailing_newline_is_rejected(load, channel, message):
+    with pytest.raises(ValueError, match=message):
+        load(channels=[channel])
+
+
 class TestDefaultWebhookVariable:
     """環境変数 DISCORD_WEBHOOK_URL は、使う設定のときだけ求める"""
 

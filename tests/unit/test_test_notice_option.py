@@ -83,14 +83,18 @@ def test_nothing_is_sent_without_confirmation(run, post, answer):
     post.assert_not_called()
 
 
-def test_same_webhook_written_with_another_host_is_sent_once(run, post):
+def test_same_url_is_sent_once_but_mistyped_token_is_also_tried(run, post):
+    """同じIDでもトークンが違えば別に送る。まとめると、片方の書き間違いに気づけない"""
     webhooks = [
-        {"url": URL_1, "channels": [ID_1]},
-        {"url": URL_1.replace("discord.com", "discordapp.com"), "channels": [ID_1]},
+        {"url": URL_1, "channels": [ID_1, ID_2]},
+        {"url": f"{URL_1}-typo", "channels": [ID_2]},
     ]
-    config = {"webhooks": webhooks, "channels": [{"id": ID_1, "name": "A"}]}
-    assert run("yes", config)[0] == 0
-    assert post.call_count == 1
+    post.side_effect = [Mock(status_code=204), Mock(status_code=401, text="Invalid Webhook Token")]
+    code, text = run("yes", {**CONFIG, "webhooks": webhooks})
+    assert [call.args[0] for call in post.call_args_list] == [URL_1, f"{URL_1}-typo"]
+    assert code == 1
+    assert "通知先1: 送りました" in text
+    assert "status=401" in text
 
 
 @pytest.mark.parametrize(
