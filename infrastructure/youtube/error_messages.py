@@ -65,6 +65,11 @@ def _explain_http_error(error: HttpError) -> str:
             "APIキーの制限のため使えません。"
             "Google Cloud Console で、キーに付けた制限を確かめてください"
         )
+    if status == 404:
+        return (
+            "チャンネルが見つかりません。設定のチャンネルIDを確かめてください"
+            "（公開している動画が1本もないときも、こうなることがあります）"
+        )
     if status >= 500:
         return f"YouTubeが一時的に応答できません（HTTP {status}）。しばらく待ってください"
 

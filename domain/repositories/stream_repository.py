@@ -23,6 +23,10 @@ class QuotaExceededError(Exception):
         self.wait_seconds = wait_seconds
 
 
+class RepositoryError(Exception):
+    """配信情報を取得できなかったエラー。メッセージは、利用者に見せる説明にする"""
+
+
 @dataclass(frozen=True)
 class LiveStreams:
     """チャンネルの配信中の動画"""

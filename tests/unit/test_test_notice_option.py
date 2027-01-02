@@ -101,7 +101,7 @@ def test_same_url_is_sent_once_but_mistyped_token_is_also_tried(run, post):
     "first, message",
     [
         (Mock(status_code=404, text="Unknown Webhook"), "status=404"),
-        (requests.ConnectionError(f"url: /api/webhooks/111/{TOKEN}"), "通知送信失敗"),
+        (requests.ConnectionError(f"url: /api/webhooks/111/{TOKEN}"), "Discordにつながりません"),
         (requests.ReadTimeout("x"), "届いているか見てください"),
     ],
 )
