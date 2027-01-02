@@ -15,6 +15,10 @@ class UnexpectedResponseError(Exception):
     """成功の応答なのに、中身がAPIの形ではない（ネットワークの認証画面など）"""
 
 
+# 認証画面などが UTF-8 でないときは、googleapiclient が読み取りに失敗する
+_UNEXPECTED_RESPONSES = (UnexpectedResponseError, UnicodeDecodeError)
+
+
 def require_api_response(response: Any) -> Dict[str, Any]:
     """応答がAPIの形であることを確かめて返す
 
@@ -37,14 +41,14 @@ def error_reasons(error: HttpError) -> Set[str]:
 
 def is_outage(error: Exception) -> bool:
     """APIやネットワークの障害か。そうでなければ、プログラムの間違いの見込み"""
-    return isinstance(error, (HttpError, UnexpectedResponseError, *_NETWORK_ERRORS))
+    return isinstance(error, (HttpError, *_UNEXPECTED_RESPONSES, *_NETWORK_ERRORS))
 
 
 def explain_error(error: Exception) -> str:
     """エラーの意味と直し方を1行で説明する"""
     if isinstance(error, HttpError):
         return _explain_http_error(error)
-    if isinstance(error, UnexpectedResponseError):
+    if isinstance(error, _UNEXPECTED_RESPONSES):
         return (
             "YouTubeから想定外の応答が返りました。"
             "ネットワークの認証画面やプロキシが間に入っていないか確かめてください"
