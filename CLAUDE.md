@@ -12,7 +12,7 @@ Python 3.10 以上。
 
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
-python -m pytest                          # キーは不要。環境変数 YOUTUBE_API_KEY があると、統合テスト6件が実際の YouTube に通信するので、外して実行する
+python -m pytest -m "not integration"     # キーは不要。-m を付けないと、環境変数か config/.env に YOUTUBE_API_KEY があるとき、統合テストが実際の YouTube に通信する
 flake8 . --select=E9,F63,F7,F82           # CI で必ず通す検査
 mypy .                                    # これも CI で必ず通す
 python main.py --check                    # 設定を読んで内容を表示する。通信も通知もしない
@@ -31,9 +31,10 @@ python main.py                            # 実際に通知が送られる。con
 - `data/state.json` には、チャンネルごとに通知済みの動画 ID の一覧を保存する。API エラーの回は状態を変えない。変えると、続いている配信を再び通知してしまう。
 - 1つの通知先にでも届いた動画は、通知済みとして `notified_video_ids` に入れる。届いていない通知先は `webhook_failures` に Webhook の ID と、404 などで拒否された回数だけを保存する(トークンは保存しない)。YouTube の応答から抜けた動画は、終わったとは限らないので残す(10件まで)。項目を足すときは、以前の版が読んでも動くように、今ある項目の名前と意味を変えない。
 - API の消費は、1チャンネルの1回のチェックで 2 units。無料枠は1日 10,000 units。どちらの API も1回に50件まで取れるので、件数を増やさずに調べる動画を選ぶ。呼び出しを増やすときは、`monitor_controller.py` の `UNITS_PER_CHECK` と README の表も直す。
+- YouTube のエラーの説明は `infrastructure/youtube/error_messages.py` にまとめる。use case は説明が同じ失敗を1行にまとめるので、説明にチャンネル名を入れない。
 - 上位の `webhooks` がある設定で通知先のないチャンネルは、起動時のエラーにする。書き忘れで意図しない `@everyone` を送らないため。
 
-設定には新旧の形式がある。上位の `webhooks` に書くのが新しい形式で、`channels[].mention` などの古い形式も読めるようにしてある。経緯は WEBHOOK_CENTRIC_IMPLEMENTATION.md。
+設定には新旧の形式がある。上位の `webhooks` に書くのが新しい形式で、`channels[].mention` などの古い形式も読めるようにしてある。設計の判断は WEBHOOK_CENTRIC_IMPLEMENTATION.md。
 
 ## 次にすることの案
 開いている issue を先に見る。issue になっていないものは次のとおり。
