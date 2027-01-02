@@ -63,15 +63,15 @@ YouTube APIの消費は、1チャンネルの1回のチェックで2 unitsです
 $ python main.py
 2026-01-21 20:00:00 - root - INFO - ロギング設定完了
 2026-01-21 20:00:00 - __main__ - INFO - YouTube配信監視システムを起動します
-2026-01-21 20:00:00 - __main__ - INFO - ============================================================
-2026-01-21 20:00:00 - __main__ - INFO - YouTube配信監視システム起動
-2026-01-21 20:00:00 - __main__ - INFO - 監視チャンネル数: 2
-2026-01-21 20:00:00 - __main__ - INFO - チェック間隔: 300秒
-2026-01-21 20:00:00 - __main__ - INFO - ============================================================
-2026-01-21 20:00:00 - __main__ - INFO -   - 配信者A (UCxxxxxxxxxxxxxxxxxxxxxx)
-2026-01-21 20:00:00 - __main__ - INFO -   - 配信者B (UCyyyyyyyyyyyyyyyyyyyyyy)
-2026-01-21 20:00:00 - __main__ - INFO - ============================================================
-2026-01-21 20:00:00 - __main__ - INFO - 監視開始（Ctrl+Cで終了）
+2026-01-21 20:00:00 - presentation.cli.monitor_controller - INFO - ============================================================
+2026-01-21 20:00:00 - presentation.cli.monitor_controller - INFO - YouTube配信監視システム起動
+2026-01-21 20:00:00 - presentation.cli.monitor_controller - INFO - 監視チャンネル数: 2
+2026-01-21 20:00:00 - presentation.cli.monitor_controller - INFO - チェック間隔: 300秒
+2026-01-21 20:00:00 - presentation.cli.monitor_controller - INFO - ============================================================
+2026-01-21 20:00:00 - presentation.cli.monitor_controller - INFO -   - 配信者A (UCxxxxxxxxxxxxxxxxxxxxxx) - Webhook数: 1
+2026-01-21 20:00:00 - presentation.cli.monitor_controller - INFO -   - 配信者B (UCyyyyyyyyyyyyyyyyyyyyyy) - Webhook数: 1
+2026-01-21 20:00:00 - presentation.cli.monitor_controller - INFO - ============================================================
+2026-01-21 20:00:00 - presentation.cli.monitor_controller - INFO - 監視開始（Ctrl+Cで終了）
 ```
 
 ---
@@ -226,8 +226,13 @@ python main.py --find-channel "@channelname"
 | 項目 | 型 | 説明 | デフォルト |
 |------|------|------|------------|
 | `check_interval` | number | チェック間隔（秒、60以上の整数） | 300 |
+| `webhooks[].url` | string | 通知先のDiscord Webhook URL | - |
+| `webhooks[].channels` | array | この通知先に知らせるチャンネルIDの一覧 | - |
+| `webhooks[].mention` | string | この通知先で付けるメンション | なし |
+| `webhooks[].name` | string | ログに出す名前（任意） | - |
 | `channels[].id` | string | YouTubeチャンネルID（UC始まり24文字） | - |
 | `channels[].name` | string | 表示名（任意） | チャンネルID |
+| `channels[].webhooks` | array | このチャンネルだけの通知先（`url` と `mention`） | - |
 | `channels[].mention` | string | Discordメンション（`@everyone`, `@here`, `<@&ロールID>`） | `@everyone` |
 | `notification.color` | string / number | 埋め込みの色（`"#RRGGBB"`。0〜16777215の整数も可） | `"#FF0000"`（赤） |
 | `notification.show_thumbnail` | boolean | サムネイル表示（`true` か `false`） | true |
@@ -418,7 +423,7 @@ python main.py --test-notice
 ### ログの確認
 
 - **コンソール**: INFO レベル以上のログを表示
-- **ファイル**: `logs/monitor.log` に INFO レベル以上のログを記録
+- **ファイル**: `logs/monitor.log` に、`log_level` で選んだレベル以上のログを記録（初期設定は INFO）
 
 ログファイルは10MBごとにローテーションされ、最大5世代まで保存されます。
 
@@ -655,7 +660,7 @@ APIキーを直したときは、起動し直してください。元のエラ�
 
 ### Q3: 複数のDiscordサーバーに通知できますか？
 
-`config/config.json` の各チャンネル設定で異なるWebhook URLを指定することで可能です。
+はい。`config/config.json` の `webhooks` に、通知先を1つずつ加えてください。
 
 ### Q4: 配信終了通知にも対応していますか？
 
@@ -693,7 +698,7 @@ pip install -r requirements-dev.txt
 pytest tests/unit/ -v
 
 # 統合テスト（実際のYouTube APIを使用）
-# 事前に .env に TEST_CHANNEL_ID を設定してください
+# 事前に config/.env に TEST_CHANNEL_ID を設定してください
 pytest tests/integration/ -v -m integration
 
 # カバレッジ付き
@@ -702,6 +707,8 @@ pytest tests/unit/ --cov=. --cov-report=html
 # 特定のテストのみ
 pytest tests/unit/test_entities.py
 ```
+
+`config/.env` か環境変数に `YOUTUBE_API_KEY` があると、`pytest` だけでも統合テストが実際のYouTube APIを使います。使わずに全体を試すには、`pytest -m "not integration"` を実行します。
 
 **統合テストの実行には環境変数が必要です:**
 
@@ -714,8 +721,8 @@ TEST_CHANNEL_NAME=Test Channel Name
 ### コードフォーマット
 
 ```bash
-# Black でフォーマット
-black .
+# Black でフォーマット（変更したファイルだけ）
+black 変更したファイル.py
 
 # Flake8 でリント
 flake8 .
@@ -750,7 +757,7 @@ tree -I "__pycache__|*.pyc|venv|env"
 
 1. このリポジトリをフォーク
 2. フィーチャーブランチを作成 (`git checkout -b feature/amazing-feature`)
-3. 変更をコミット (`git commit -m 'Add some amazing feature'`)
+3. 変更をコミット (`git commit -m 'feat: add some amazing feature'`)
 4. ブランチにプッシュ (`git push origin feature/amazing-feature`)
 5. プルリクエストを作成
 

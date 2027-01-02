@@ -13,9 +13,6 @@
 - 設定した通知先に、メンションなしのテストのメッセージを送る `python main.py --test-notice` を追加。送る前に確認します
 - @ハンドルやURLからチャンネルIDを調べる `python main.py --find-channel "@ハンドル"` を追加。調べられないときは、理由と直し方を日本語で表示します
 
-### Removed
-- `test_notification.py` は何も送らず、案内だけを表示するように変更。`@everyone` 付きで送っていたため、代わりに `python main.py --test-notice` を使ってください
-
 ### Changed
 - **⚠️ `check_interval` の設定が効くようになりました**。これまでは値に関係なく5分間隔でした。`60` を設定している場合、更新後は1分間隔になり、YouTube APIの消費が5倍になります。今までと同じ動きにするには `300` に変えてください
 - `check_interval` を省略したときの値を60から300に変更し、60未満や整数以外の値は起動時のエラーに変更
@@ -23,6 +20,7 @@
 - 未対応の `include_end_notification` を設定例から削除し、`true` にすると警告を表示
 - 設定の間違いを起動時に「設定エラー」として示すように変更。`notification.color`（カラーコードか、0から16777215までの整数）、`notification.show_thumbnail`（trueかfalse）、`log_level` に使えない値があると起動しません
 - `mention` が文字列でない設定と、`YOUTUBE_API_KEY` が見本のままの設定を、起動時のエラーに変更。これまでは起動しても通知できませんでした
+- `test_notification.py` は何も送らず、案内だけを表示するように変更。`@everyone` 付きで送っていたため、代わりに `python main.py --test-notice` を使ってください
 - 知らないオプションを付けて起動するとエラーになるように変更
 - 環境変数 `DISCORD_WEBHOOK_URL` は、使う設定のときだけ必須に変更
 - `canary.discord.com` と `ptb.discord.com` のWebhook URLに対応

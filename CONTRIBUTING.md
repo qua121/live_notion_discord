@@ -153,8 +153,8 @@ pytest --cov=. --cov-report=html
 ### 5. コードフォーマットとリント
 
 ```bash
-# コードフォーマット
-black .
+# コードフォーマット（変更したファイルだけ）
+black 変更したファイル.py
 
 # リント
 flake8 .
@@ -167,7 +167,7 @@ mypy .
 
 ```bash
 git add .
-git commit -m "feat: Add Twitch support"
+git commit -m "feat: add Twitch support"
 ```
 
 コミットメッセージの書き方は [コミットメッセージ規約](#コミットメッセージ規約) を参照してください。
@@ -198,7 +198,7 @@ GitHub上でプルリクエストを作成してください。
 
 - **クラス名**: PascalCase (`StreamRepository`, `NotificationGateway`)
 - **関数名**: snake_case (`get_current_stream`, `notify_stream_start`)
-- **定数**: UPPER_SNAKE_CASE (`PATTERN`, `DEFAULT_INTERVAL`)
+- **定数**: UPPER_SNAKE_CASE (`PATTERN`, `DEFAULT_CHECK_INTERVAL`)
 - **プライベート属性**: アンダースコア接頭辞 (`_state_cache`, `_youtube`)
 
 ### ドキュメンテーション
@@ -269,8 +269,8 @@ def get_current_stream(self, channel: Channel) -> Optional[Stream]:
 ### Subject（必須）
 
 - 50文字以内
-- 小文字で始める（type の後）
-- 命令形で書く（"add" not "added"）
+- 日本語でも英語でもよい
+- 英語なら小文字で始め、命令形で書く（"add" not "added"）
 - 末尾にピリオドを付けない
 
 ### 例
@@ -294,7 +294,7 @@ git commit -m "FEAT: Added new feature"
 git commit -m "feat(infrastructure): add Twitch API support
 
 - Add TwitchStreamRepository class
-- Implement Twitch API v5 integration
+- Call the Twitch API
 - Update README with Twitch setup instructions
 
 Closes #42"
@@ -323,8 +323,8 @@ Closes #42"
 コミットメッセージと同じ形式:
 
 ```
-feat: Add Twitch support
-fix: Correct API rate limit handling
+feat: add Twitch support
+fix: correct API rate limit handling
 ```
 
 #### 本文
@@ -363,6 +363,8 @@ Closes #42
 ```bash
 pytest
 ```
+
+`config/.env` か環境変数に `YOUTUBE_API_KEY` があると、統合テストが実際のYouTube APIを使います。使わずに試すには `pytest -m "not integration"` を実行してください。
 
 ### カバレッジレポート付き
 
@@ -435,8 +437,7 @@ class TestNewEntity:
 
 わからないことがあれば、遠慮なく質問してください:
 
-- **GitHub Discussions**: 一般的な質問・議論
-- **GitHub Issues**: バグ報告・機能リクエスト
+- **GitHub Issues**: 質問・バグ報告・機能リクエスト
 
 ---
 
