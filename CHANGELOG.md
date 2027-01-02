@@ -13,7 +13,7 @@
 - 設定した通知先に、メンションなしのテストのメッセージを送る `python main.py --test-notice` を追加。送る前に確認します
 
 ### Removed
-- `test_notification.py` を削除。`@everyone` 付きで送っていたため、代わりに `python main.py --test-notice` を使ってください
+- `test_notification.py` は何も送らず、案内だけを表示するように変更。`@everyone` 付きで送っていたため、代わりに `python main.py --test-notice` を使ってください
 
 ### Changed
 - **⚠️ `check_interval` の設定が効くようになりました**。これまでは値に関係なく5分間隔でした。`60` を設定している場合、更新後は1分間隔になり、YouTube APIの消費が5倍になります。今までと同じ動きにするには `300` に変えてください
