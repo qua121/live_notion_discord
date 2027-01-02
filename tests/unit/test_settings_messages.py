@@ -49,13 +49,10 @@ def test_merge_order_and_logs(load):
     ]
     assert logs == [
         ("INFO", "Webhook中心設定を検出"),
-        ("INFO", f"  Webhook '{URL_1[:50]}...' → 2チャンネル"),
-        ("INFO", "  Webhook 'サブ...' → 1チャンネル"),
+        ("INFO", "  Webhook 'webhooks[0]' → 2チャンネル"),
+        ("INFO", "  Webhook 'サブ' → 1チャンネル"),
         ("WARNING", "Webhook '空' は 監視対象チャンネルが設定されていません（スキップ）"),
-        (
-            "WARNING",
-            f"Webhook '{URL_1[:50]}' は 監視対象チャンネルが設定されていません（スキップ）",
-        ),
+        ("WARNING", "Webhook 'webhooks[3]' は 監視対象チャンネルが設定されていません（スキップ）"),
         (
             "WARNING",
             "チャンネル 'B' は旧形式の設定を使用しています。"
@@ -88,8 +85,7 @@ def test_merge_order_and_logs(load):
         ),
         (
             {"webhooks": [{"url": URL_1}]},
-            "webhooks セクションの各エントリには 'channels' が必要です\n"
-            f"Webhook: {URL_1[:50]}...",
+            "webhooks セクションの各エントリには 'channels' が必要です\nWebhook: webhooks[0]",
         ),
         (
             {"webhooks": [{"name": "メイン", "url": URL_1, "channels": ID_1}]},

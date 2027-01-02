@@ -146,6 +146,15 @@ def test_log_levels_that_worked_are_still_accepted(load, value):
             {"channels": [{"id": CHANNEL_ID, "webhooks": [{"mention": "@here"}]}]},
             r"channels\[0\]\.webhooks\[0\]\.url は文字列で",
         ),
+        ({"channels": [{"id": CHANNEL_ID, "mention": 1}]}, r"channels\[0\]\.mention は文字列で"),
+        (
+            {"channels": [{"id": CHANNEL_ID, "webhooks": [{"url": WEBHOOK_URL, "mention": []}]}]},
+            r"channels\[0\]\.webhooks\[0\]\.mention は文字列で",
+        ),
+        (
+            {"webhooks": [{"url": WEBHOOK_URL, "mention": ["@here"], "channels": [CHANNEL_ID]}]},
+            r"webhooks\[0\]\.mention は文字列で",
+        ),
     ],
 )
 def test_wrong_structure_is_explained(load, values, message):
@@ -159,6 +168,18 @@ def test_top_level_must_be_an_object(tmp_path, monkeypatch):
     config_file.write_text("[]", encoding="utf-8")
     with pytest.raises(ValueError, match=r"config\.json の全体 は \{ \} で囲んで"):
         Settings.load(str(config_file))
+
+
+@pytest.mark.parametrize(
+    "channel, message",
+    [
+        ({"id": f"{CHANNEL_ID}\n"}, "不正なチャンネルID形式"),
+        ({"id": CHANNEL_ID, "webhooks": [{"url": f"{WEBHOOK_URL}\n"}]}, "不正なWebhook URL形式"),
+    ],
+)
+def test_trailing_newline_is_rejected(load, channel, message):
+    with pytest.raises(ValueError, match=message):
+        load(channels=[channel])
 
 
 class TestDefaultWebhookVariable:

@@ -9,6 +9,7 @@
 
 ### Added
 - `notification.color` に `"#FF0000"` のようなカラーコードを書けるように変更。これまでの整数も使えます
+- 起動する前に設定を確かめる `python main.py --check` を追加。監視する内容とAPIの消費の見込みを表示し、通信も通知もしません
 
 ### Changed
 - **⚠️ `check_interval` の設定が効くようになりました**。これまでは値に関係なく5分間隔でした。`60` を設定している場合、更新後は1分間隔になり、YouTube APIの消費が5倍になります。今までと同じ動きにするには `300` に変えてください
@@ -16,6 +17,8 @@
 - YouTube APIの1日の消費量が無料枠を超える見込みの設定では、起動時に警告を表示
 - 未対応の `include_end_notification` を設定例から削除し、`true` にすると警告を表示
 - 設定の間違いを起動時に「設定エラー」として示すように変更。`notification.color`（カラーコードか、0から16777215までの整数）、`notification.show_thumbnail`（trueかfalse）、`log_level` に使えない値があると起動しません
+- `mention` が文字列でない設定と、`YOUTUBE_API_KEY` が見本のままの設定を、起動時のエラーに変更。これまでは起動しても通知できませんでした
+- 知らないオプションを付けて起動するとエラーになるように変更
 - 環境変数 `DISCORD_WEBHOOK_URL` は、使う設定のときだけ必須に変更
 - `canary.discord.com` と `ptb.discord.com` のWebhook URLに対応
 
@@ -31,6 +34,7 @@
 - `data/state.json` の保存中に止まっても、前の状態を失わないように修正。失うと、配信中の開始通知がもう一度送られていました
 - `config/config.json` と `config/.env` が「BOM付きのUTF-8」で保存されていても読めるように修正。Windowsのメモ帳などで付くことがあり、`config.json` は起動時のエラーになっていました
 - `config/config.json` の書き間違いを、行番号と直し方の例を付けて日本語で示すように修正
+- 起動時のエラーと設定の読み込みのログに、Webhook のURLが出ることがある問題を修正
 - `data/state.json` が読めないときは、上書きする前に `data/state.json.broken` に控えを残すように修正
 
 ### 予定されている機能

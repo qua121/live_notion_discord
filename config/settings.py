@@ -16,6 +16,7 @@ from domain.value_objects.webhook_config import WebhookConfig
 logger = logging.getLogger(__name__)
 
 ENV_PATH = "config/.env"
+SAMPLE_API_KEY = "your_youtube_api_key_here"  # .env.example の仮の値
 # Windowsのメモ帳などが先頭に付けるBOMがあっても、なくても読める
 FILE_ENCODING = "utf-8-sig"
 DEFAULT_CHECK_INTERVAL = 300  # 秒
@@ -44,6 +45,12 @@ def _require_string(value: Any, label: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{label} は文字列で設定してください")
     return value
+
+
+def _parse_mention(data: Dict[str, Any], label: str, default: str = "") -> str:
+    """mention を取り出す（null はメンションなし。文字列でなければValueError）"""
+    value = data.get("mention", default)
+    return "" if value is None else _require_string(value, f"{label}.mention")
 
 
 @dataclass
@@ -93,6 +100,10 @@ class Settings:
 
         if not youtube_api_key:
             raise ValueError("YOUTUBE_API_KEY が設定されていません")
+        if youtube_api_key == SAMPLE_API_KEY:
+            raise ValueError(
+                "YOUTUBE_API_KEY が見本のままです。取得したAPIキーに置き換えてください"
+            )
 
         # config.json読み込み
         config_file = Path(config_path)
@@ -242,7 +253,8 @@ class Settings:
                 webhook_label = f"{label}.webhooks[{i}]"
                 _require_object(webhook_data, webhook_label)
                 url = _require_string(webhook_data.get("url"), f"{webhook_label}.url")
-                webhooks.append(WebhookConfig(url=url, mention=webhook_data.get("mention", "")))
+                mention = _parse_mention(webhook_data, webhook_label)
+                webhooks.append(WebhookConfig(url=url, mention=mention))
             return webhooks
 
         # 旧形式: mentionフィールドのみの場合
@@ -254,7 +266,7 @@ class Settings:
             f"新形式への移行を推奨します。詳細はREADME.mdを参照してください。"
         )
 
-        mention = channel_data.get("mention", "@everyone")
+        mention = _parse_mention(channel_data, label, default="@everyone")
         webhook = WebhookConfig(url=default_webhook_url, mention=mention)
         return [webhook]
 
@@ -317,24 +329,25 @@ class Settings:
 
         logger.info("Webhook中心設定を検出")
         for i, webhook_entry in enumerate(_require_list(config_data["webhooks"], "webhooks")):
-            cls._validate_webhook_entry(webhook_entry, f"webhooks[{i}]")
+            label = f"webhooks[{i}]"
+            cls._validate_webhook_entry(webhook_entry, label)
 
             url = webhook_entry["url"]
-            name = webhook_entry.get("name", "")
+            # URLにはトークンが含まれるため、名前がなければ位置で示す
+            name = webhook_entry.get("name") or label
             channel_ids = webhook_entry["channels"]
 
             if not channel_ids:
                 logger.warning(
-                    f"Webhook '{name or url[:50]}' は "
-                    f"監視対象チャンネルが設定されていません（スキップ）"
+                    f"Webhook '{name}' は 監視対象チャンネルが設定されていません（スキップ）"
                 )
                 continue
 
-            webhook = WebhookConfig(url=url, mention=webhook_entry.get("mention", ""))
+            webhook = WebhookConfig(url=url, mention=_parse_mention(webhook_entry, label))
             for channel_id in channel_ids:
                 webhooks_by_channel.setdefault(channel_id, []).append(webhook)
 
-            logger.info(f"  Webhook '{name or url[:50]}...' → {len(channel_ids)}チャンネル")
+            logger.info(f"  Webhook '{name}' → {len(channel_ids)}チャンネル")
 
         return webhooks_by_channel
 
@@ -365,7 +378,7 @@ class Settings:
             webhooks = cls._parse_webhooks(channel_data, default_webhook_url, label)
 
         return _ChannelDefinition(
-            name=name, webhooks=webhooks, mention=channel_data.get("mention", "")
+            name=name, webhooks=webhooks, mention=_parse_mention(channel_data, label)
         )
 
     @staticmethod
@@ -447,5 +460,4 @@ class Settings:
                 _require_string(channel_id, f"{label}.channels[{i}]")
             return
 
-        webhook_name = webhook_entry.get("name", webhook_entry["url"][:50] + "...")
-        raise ValueError(f"{problem}\nWebhook: {webhook_name}")
+        raise ValueError(f"{problem}\nWebhook: {webhook_entry.get('name') or label}")

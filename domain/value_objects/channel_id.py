@@ -17,7 +17,7 @@ class ChannelId:
     PATTERN = re.compile(r"^UC[a-zA-Z0-9_-]{22}$")
 
     def __post_init__(self):
-        if not self.PATTERN.match(self.value):
+        if not self.PATTERN.fullmatch(self.value):
             raise ValueError(f"不正なチャンネルID形式: {self.value}")
 
     def __str__(self) -> str:
