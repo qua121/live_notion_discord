@@ -26,7 +26,7 @@
 - Discordの送信の制限（429）で待つ時間が5秒以内なら、その場で1回送り直すように修正
 - `notification.show_thumbnail` を `false` にすると、通知にサムネイル画像を付けないように修正
 - `data/state.json` の保存中に止まっても、前の状態を失わないように修正。失うと、配信中の開始通知がもう一度送られていました
-- `config/config.json` と `config/.env` が「BOM付きのUTF-8」で保存されていても読めるように修正。Windowsのメモ帳などで保存すると、キーを書いていても「設定されていません」と表示されることがありました
+- `config/config.json` と `config/.env` が「BOM付きのUTF-8」で保存されていても読めるように修正。Windowsのメモ帳などで付くことがあり、`config.json` は起動時のエラーになっていました
 - `config/config.json` の書き間違いを、行番号と直し方の例を付けて日本語で示すように修正
 - `data/state.json` が読めないときは、上書きする前に `data/state.json.broken` に控えを残すように修正
 

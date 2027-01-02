@@ -140,7 +140,7 @@ class Settings:
             ) from None
         except json.JSONDecodeError as e:
             raise ValueError(
-                f"{path.as_posix()} の{e.lineno}行目か、その前の行に書き間違いがあります。"
+                f"{path.as_posix()} の{e.lineno}行目か、それより前に書き間違いがあります。"
                 '// で始まるコメント、カンマの過不足、閉じていない " や括弧がないか'
                 f"確かめてください（{e.msg}）"
             ) from None
