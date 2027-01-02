@@ -32,7 +32,10 @@ def run(tmp_path, monkeypatch, capsys):
             assert urlsplit(uri).path == "/youtube/v3/channels"
             queries.append({k: v[0] for k, v in parse_qs(urlsplit(uri).query).items()})
             headers = {"status": status, "content-type": "application/json"}
-            return httplib2.Response(headers), json.dumps(answer).encode()
+            return (
+                httplib2.Response(headers),
+                (answer if isinstance(answer, str) else json.dumps(answer)).encode(),
+            )
 
         monkeypatch.setattr(httplib2.Http, "request", request)
         monkeypatch.setattr("sys.argv", ["main.py", "--find-channel", text])
@@ -84,13 +87,32 @@ def test_other_text_is_rejected_without_call(run, text):
 
 
 @pytest.mark.parametrize(
-    "answer, status",
-    [({"error": {"code": 403, "message": "quota"}}, 403), (OSError("つながりません"), 0)],
+    "answer, status, message",
+    [
+        (
+            {"error": {"message": "x", "errors": [{"reason": "quotaExceeded"}]}},
+            403,
+            "1日の割り当てを使い切りました",
+        ),
+        (OSError("x"), 0, "YouTubeにつながりません"),
+        ("<html>login</html>", 200, "想定外の応答"),
+    ],
 )
-def test_api_failure_is_reported_without_key(run, answer, status):
+def test_api_failure_is_explained_without_key(run, caplog, answer, status, message):
     code, output, _ = run("@name", answer, status)
     assert code == 1
     assert "YouTubeで調べられませんでした" in output
+    assert message in output
+    assert "HttpError" not in output
+    assert caplog.messages == []  # ライブラリの英語の警告も出さない
+
+
+@pytest.mark.parametrize("path", ["c/Name", "user/Name", "user/Name/videos"])
+def test_old_url_forms_are_explained_without_call(run, path):
+    code, output, queries = run(f"https://www.youtube.com/{path}")
+    assert code == 1
+    assert "/c/ や /user/ のURLからは調べられません" in output
+    assert queries == []
 
 
 def test_api_key_is_required(run, monkeypatch):

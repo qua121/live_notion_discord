@@ -22,6 +22,7 @@ from application.services.stream_change_detector import StreamChangeDetector
 
 # Infrastructure (concrete implementations)
 from infrastructure.youtube.channel_finder import find_channel
+from infrastructure.youtube.error_messages import explain_error
 from infrastructure.youtube.youtube_stream_repository import YouTubeStreamRepository
 from infrastructure.discord.discord_notification_gateway import DiscordNotificationGateway
 from infrastructure.persistence.json_state_repository import JsonStateRepository
@@ -45,6 +46,8 @@ def main() -> int:
     # setup_logging より先に出る設定の警告でも、トークンを伏せる
     if logging.lastResort:
         logging.lastResort.setFormatter(RedactingFormatter())
+    # 403のたびに出る英語の警告を止める。同じ内容は、こちらで説明して出す
+    logging.getLogger("googleapiclient.http").setLevel(logging.ERROR)
 
     parser = argparse.ArgumentParser(
         description="YouTubeの配信開始をDiscordに通知します。オプションなしで監視を始めます。",
@@ -110,7 +113,7 @@ def show_channel_id(text: str) -> int:
         print(redact_secrets(str(e)))
         return 1
     except Exception as e:
-        print(f"YouTubeで調べられませんでした: {redact_secrets(str(e))}")
+        print(f"YouTubeで調べられませんでした: {redact_secrets(explain_error(e))}")
         return 1
     if not found:
         print("チャンネルが見つかりませんでした。書き間違いがないか確かめてください")
