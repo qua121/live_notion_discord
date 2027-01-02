@@ -14,6 +14,9 @@ from domain.value_objects.webhook_config import WebhookConfig
 
 logger = logging.getLogger(__name__)
 
+ENV_PATH = "config/.env"
+# Windowsのメモ帳などが先頭に付けるBOMがあっても、なくても読める
+FILE_ENCODING = "utf-8-sig"
 DEFAULT_CHECK_INTERVAL = 300  # 秒
 MIN_CHECK_INTERVAL = 60  # 秒
 DEFAULT_COLOR = 16711680  # 赤
@@ -77,7 +80,10 @@ class Settings:
             ValueError: 設定が不正な場合
         """
         # .envファイル読み込み
-        load_dotenv("config/.env")
+        try:
+            load_dotenv(ENV_PATH, encoding=FILE_ENCODING)
+        except UnicodeDecodeError:
+            raise ValueError(f"{ENV_PATH} を読めません。UTF-8 で保存し直してください") from None
 
         # 環境変数取得
         youtube_api_key = os.getenv("YOUTUBE_API_KEY")
@@ -95,8 +101,7 @@ class Settings:
                 f"コマンド: cp config/config.json.example config/config.json"
             )
 
-        with open(config_file, "r", encoding="utf-8") as f:
-            config_data = _require_object(json.load(f), "config.json の全体")
+        config_data = _require_object(cls._read_json(config_file), "config.json の全体")
 
         # チャンネルリスト作成（新旧両形式サポート）
         channels = cls._load_channels(config_data, discord_webhook_url)
@@ -117,6 +122,28 @@ class Settings:
             show_thumbnail=cls._parse_show_thumbnail(notification),
             log_level=cls._parse_log_level(config_data),
         )
+
+    @staticmethod
+    def _read_json(path: Path) -> Any:
+        """
+        JSONファイルを読む
+
+        Raises:
+            ValueError: UTF-8でない、またはJSONとして読めない場合
+        """
+        try:
+            with open(path, "r", encoding=FILE_ENCODING) as f:
+                return json.load(f)
+        except UnicodeDecodeError:
+            raise ValueError(
+                f"{path.as_posix()} を読めません。UTF-8 で保存し直してください"
+            ) from None
+        except json.JSONDecodeError as e:
+            raise ValueError(
+                f"{path.as_posix()} の{e.lineno}行目か、それより前に書き間違いがあります。"
+                '// で始まるコメント、カンマの過不足、閉じていない " や括弧がないか'
+                f"確かめてください（{e.msg}）"
+            ) from None
 
     @staticmethod
     def _parse_check_interval(config_data: Dict[str, Any]) -> int:
