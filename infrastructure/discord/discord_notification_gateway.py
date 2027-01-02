@@ -146,9 +146,20 @@ class DiscordNotificationGateway(NotificationGateway):
             if self._may_be_delivered(e):
                 raise _MaybeDeliveredError(f"通知送信の結果が不明: {e}") from e
             logger.debug(f"Discordへの接続の失敗: {e}")
-            raise NotificationError(
-                "Discordにつながりません。インターネットの接続を確かめてください"
-            ) from e
+            raise NotificationError(self._explain_connection_error(e)) from e
+
+    @staticmethod
+    def _explain_connection_error(error: requests.RequestException) -> str:
+        """Discordに接続できなかった理由を1行で説明する"""
+        if "CERTIFICATE_VERIFY_FAILED" in str(error):
+            return (
+                "Discordの証明書を確かめられません。"
+                "パソコンの日時と、プロキシやセキュリティソフトの設定を確かめてください"
+            )
+        return (
+            "Discordにつながりません。インターネットの接続を確かめてください"
+            f"（{type(error).__name__}）"
+        )
 
     @staticmethod
     def _explain_status(status: int, body: str) -> str:

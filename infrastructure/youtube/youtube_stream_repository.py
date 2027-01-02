@@ -28,6 +28,7 @@ from domain.value_objects.stream_status import StreamStatus
 from infrastructure.youtube.error_messages import (
     error_reasons,
     explain_error,
+    is_outage,
     require_api_response,
 )
 
@@ -103,6 +104,8 @@ class YouTubeStreamRepository(StreamRepository):
                     time.sleep(self.RETRY_BACKOFF_BASE**attempt)
 
         # 全リトライ失敗
+        if not is_outage(last_error):
+            logger.error(f"予期しないエラー ({operation_name}): {last_error}", exc_info=last_error)
         raise RepositoryError(explain_error(last_error)) from last_error
 
     def _raise_if_not_retryable(self, error: HttpError) -> None:
